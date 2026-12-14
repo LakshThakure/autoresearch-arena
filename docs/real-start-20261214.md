@@ -2,7 +2,9 @@
 
 Scope: **one** route, AutoResearchClaw × PsyDefDetect, with the locally
 configured service model. No batch, no other framework, no other topic. The
-historical model labels were not used.
+historical model labels were not used. A second bounded follow-up used the
+Bianxie endpoint (`https://api.bianxie.ai/v1`) with the configured service
+model to verify the empty-goal patch.
 
 ## Environment used
 
@@ -55,7 +57,7 @@ Raw run directories and logs must not be committed to Git.
    scoring result. It must be diagnosed by AutoResearchClaw or with an
    authorized follow-up run; the empty file must not be patched by the runner.
 
-## Follow-up fix (offline, not yet re-run)
+## Follow-up fix and real-model verification
 
 The adapter now applies `adapters/autoresearchclaw/topic_init_patch.py` at
 container start. It mirrors the upstream `code_generation` R13-3 pattern:
@@ -65,11 +67,40 @@ container start. It mirrors the upstream `code_generation` R13-3 pattern:
 - if the retry is still empty, the stage raises a concrete
   `empty goal after retry` error instead of writing a zero-byte `goal.md`.
 
-The patch was exercised against the real pinned framework source inside the
-image with a fake LLM: first empty → retry budget `[8192, 32768]` → non-empty
-goal; both empty → explicit error and no `goal.md` file. Unit coverage:
-`tests/test_autoresearchclaw_patch.py` (4 tests). This fix has **not** been
-verified by another paid run.
+The patch was first exercised against the real pinned framework source inside
+the image with a fake LLM: first empty → retry budget `[8192, 32768]` →
+non-empty goal; both empty → explicit error and no `goal.md` file. Unit
+coverage: `tests/test_autoresearchclaw_patch.py` (4 tests).
+
+A second bounded real attempt on 2026-12-14 used the Bianxie endpoint and the
+configured service model. The native framework log records:
+
+```text
+Stage 01/23 TOPIC_INIT — done (48.0s) → goal.md, hardware_profile.json
+Stage 02/23 PROBLEM_DECOMPOSE — done (39.9s) → problem_tree.md
+Stage 03/23 SEARCH_STRATEGY — done (28.4s) → search_plan.yaml, sources.json, queries.json
+Stage 04/23 LITERATURE_COLLECT — running...
+S2 circuit breaker TRIPPED after 3 consecutive 429s...
+```
+
+`workspace/native-artifacts/stage-01/goal.md` is **13,296 bytes**
+(SHA-256 `4e59f43833064615affb812d01419fac026ddb3dfdfa1587fd1858f368534538`),
+not zero bytes. Stage 04 was still in Semantic Scholar rate-limit cooldown
+when the monitor stopped the run at its nine-minute bound; the run is recorded
+as `interrupted`, not completed. No prediction, trace, score, or review exists.
+
+### New runner finding: unreadable container artifact
+
+The framework writes `workspace/native-artifacts/checkpoint.json` as
+root-owned mode `0600`. The host runner could not read it while updating the
+run manifest, so the interruption handler raised `PermissionError: [Errno 13]`
+instead of recording `interrupted`. The runner now records an unreadable
+artifact as `{"readable": false, "sha256": null, "reason":
+"permission_denied"}` and continues; required prediction/trace artifacts are
+still read and validated separately, so this is not a validation bypass.
+Regression coverage:
+`tests/test_arena_contracts.py::test_unreadable_artifact_is_recorded_not_fatal`
+and `::test_manifest_update_survives_unreadable_container_artifact`.
 
 ## Evidence level
 
@@ -77,11 +108,12 @@ verified by another paid run.
 |---|---|
 | real container and native framework process started | **yes** |
 | model endpoint responded during framework preflight | **yes** (framework-reported) |
-| real run completed | **no** (Stage 01 failed) |
+| Stage 01 produced a non-empty `goal.md` | **yes** (13,296 bytes, Bianxie follow-up) |
+| real run completed | **no** (bounded interruption during Stage 04) |
 | formal task score | **no** |
 | six-dimensional process review | **no** |
 | paper result reproduction | **no** |
 
-This is a bounded startup attempt, not a completed research run. Token usage and
-cost were not available from the framework log; they are left blank rather than
-estimated. No further paid run was started after this attempt.
+The Bianxie follow-up is a bounded verification of the topic-init patch, not a
+completed research run. Token usage and cost were not available from the
+framework log; they are left blank rather than estimated.

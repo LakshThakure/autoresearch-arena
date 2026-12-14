@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -78,6 +79,64 @@ class RunRecordTests(unittest.TestCase):
             )
             self.assertEqual(manifest["attempt_id"], "attempt-1")
             self.assertEqual(manifest["topic"], "psydefdetect")
+
+    def test_unreadable_artifact_is_recorded_not_fatal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            workspace = run / "workspace"
+            workspace.mkdir()
+            (workspace / "goal.md").write_text("goal", encoding="utf-8")
+            checkpoint = workspace / "checkpoint.json"
+            checkpoint.write_text("{}", encoding="utf-8")
+            os.chmod(checkpoint, 0)
+            try:
+                rows = run_record.artifact_hashes(run)
+            finally:
+                os.chmod(checkpoint, 0o600)
+
+            self.assertTrue(rows["workspace/goal.md"]["readable"])
+            self.assertEqual(len(rows["workspace/goal.md"]["sha256"]), 64)
+            row = rows["workspace/checkpoint.json"]
+            self.assertFalse(row["readable"])
+            self.assertIsNone(row["sha256"])
+            self.assertEqual(row["size"], 2)
+            self.assertEqual(row["reason"], "permission_denied")
+            json.dumps(rows)
+
+    def test_manifest_update_survives_unreadable_container_artifact(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            workspace = run / "workspace"
+            common_workspace(workspace)
+            (workspace / "predictions.jsonl").write_text(
+                '{"id":"x","predicted_label":1}\n', encoding="utf-8"
+            )
+            manifest = run_record.build_run_manifest(
+                run, topic="psydefdetect", framework="ai-researcher",
+                model=PROVIDER["OPENAI_MODEL"], provider=PROVIDER,
+                attempt_id="attempt-1", condition_id="cond-1",
+            )
+            checkpoint = workspace / "checkpoint.json"
+            checkpoint.write_text("{}", encoding="utf-8")
+            os.chmod(checkpoint, 0)
+            try:
+                updated = run_record.update_manifest(
+                    run, execution={"state": "completed", "reason": None}
+                )
+            finally:
+                os.chmod(checkpoint, 0o600)
+
+            self.assertEqual(updated["execution"]["state"], "completed")
+            self.assertFalse(
+                updated["artifacts"]["workspace/checkpoint.json"]["readable"]
+            )
+            self.assertEqual(
+                updated["artifacts"]["workspace/predictions.jsonl"]["sha256"],
+                hashlib.sha256(
+                    (run / "workspace/predictions.jsonl").read_bytes()
+                ).hexdigest(),
+            )
+            self.assertEqual(manifest["attempt_id"], "attempt-1")
 
 
 class ArtifactSelectionTests(unittest.TestCase):

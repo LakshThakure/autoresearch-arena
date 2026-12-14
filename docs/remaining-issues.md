@@ -1,10 +1,11 @@
 # Remaining issues and required materials
 
-This file lists what is still missing after the 2026-12-14 offline fix and the
-one bounded real-start attempt. None of these gaps was papered over with a
-placeholder score. The public checkout was not connected to the private paper
-archive; one AutoResearchClaw × PsyDefDetect route was started on the available
-Docker/GPU host with the locally configured service model and failed at Stage 01.
+This file lists what is still missing after the 2026-12-14 offline fix and two
+bounded real attempts. None of these gaps was papered over with a placeholder
+score. The public checkout was not connected to the private paper archive; one
+AutoResearchClaw × PsyDefDetect route was started first on a local provider and
+then on the Bianxie endpoint. The first attempt failed at Stage 01 on an empty
+`goal.md`; the follow-up passed Stage 01–03 and was stopped during Stage 04.
 No completed run, formal score, or process review exists.
 
 ## 1. Real execution prerequisites
@@ -19,9 +20,9 @@ No completed run, formal score, or process review exists.
 | Authorized budget | real runs and process reviews cost money | every real attempt; costs are left blank when unavailable | explicit owner approval |
 
 No real run completed and no formal score or process review was produced. The
-matrix reports 140 enumerable conditions; 1 condition was attempted (0 completed,
-0 scored). The real-start evidence is in `docs/real-start-20261214.md`; raw run
-directories remain outside Git.
+matrix reports 140 enumerable conditions; 1 condition was attempted twice
+(0 completed, 0 scored). The real-start evidence is in
+`docs/real-start-20261214.md`; raw run directories remain outside Git.
 
 ## 2. Model mapping
 
@@ -91,25 +92,33 @@ equivalent is required.
 
 ## 5b. Real-run findings (2026-12-14)
 
-One bounded startup attempt was made on AutoResearchClaw × PsyDefDetect:
+Two bounded attempts were made on AutoResearchClaw × PsyDefDetect:
 
-- The native process started and the framework's own model preflight reported
-  the configured service model as responding.
-- Stage 01/23 failed after 29.9s with `Missing or empty output: goal.md`; the
-  `goal.md` file is zero bytes and `pipeline_summary.json` records
-  `stages_failed=1`. The adapter now retries an empty `topic_init` response with
-  a larger token budget and fails concretely instead of writing a zero-byte
-  file (`tests/test_autoresearchclaw_patch.py`, 4 tests). This is not yet
-  verified by a new paid run.
+- **Attempt 1 (local provider):** Stage 01/23 failed after 29.9s with
+  `Missing or empty output: goal.md`; the `goal.md` was zero bytes. The adapter
+  now retries an empty `topic_init` response with a larger token budget and
+  fails concretely instead of writing a zero-byte file.
+- **Attempt 2 (Bianxie service model):** the patch was applied and
+  Stage 01 completed in 48.0s with a 13,296-byte `goal.md`
+  (SHA-256 `4e59f43833064615affb812d01419fac026ddb3dfdfa1587fd1858f368534538`).
+  Stage 02 and Stage 03 also completed. Stage 04 was still in Semantic Scholar
+  rate-limit cooldown when the monitor's nine-minute bound stopped the run; the
+  manifest records `execution.state=interrupted`, not completed. No score,
+  trace, predictions, or review exists.
+- The Bianxie attempt exposed a runner issue: the framework writes
+  `checkpoint.json` as root-owned mode `0600`, and the runner's manifest update
+  raised `PermissionError` during interruption handling. `artifact_hashes` now
+  records unreadable files as `{"readable": false, "sha256": null, "reason":
+  "permission_denied"}` instead of crashing; required prediction/trace files are
+  still read and validated separately. Regression tests:
+  `tests/test_arena_contracts.py` (2 new tests).
 - AutoResearchClaw writes under `workspace/native-artifacts/`, while the arena
   contract expects root-level artifacts. This is the
   `output_subdirectory_risk` flagged by preflight and is **not** fixed by the
-  empty-goal patch.
-- The runner recorded `execution.state=failed` and `scoring.state=not_run`; no
-  score, trace, predictions, or review exists.
+  empty-goal patch. It remains the next completion blocker.
 
-Next action requires an authorized follow-up run to verify the topic-init patch,
-and a framework-native root-level finalizer (or an adapter handoff) for the
+Next action requires an authorized longer run to get past Stage 04 and a
+framework-native root-level finalizer (or an adapter handoff) for the
 subdirectory output. Do not patch an empty file or copy subdirectory artifacts
 into root to force a pass.
 

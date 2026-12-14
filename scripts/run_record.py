@@ -65,8 +65,33 @@ def artifact_hashes(run_dir: Path, *, subdir: str = "workspace") -> dict[str, di
         if path.is_symlink() or not path.is_file():
             continue
         relative = path.relative_to(run_dir).as_posix()
-        rows[relative] = {"size": path.stat().st_size, "sha256": sha256_file(path)}
+        try:
+            size = path.stat().st_size
+            digest = sha256_file(path)
+        except PermissionError:
+            rows[relative] = {
+                "size": _safe_size(path),
+                "sha256": None,
+                "readable": False,
+                "reason": "permission_denied",
+            }
+        except OSError:
+            rows[relative] = {
+                "size": _safe_size(path),
+                "sha256": None,
+                "readable": False,
+                "reason": "unreadable",
+            }
+        else:
+            rows[relative] = {"size": size, "sha256": digest, "readable": True}
     return rows
+
+
+def _safe_size(path: Path) -> int | None:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return None
 
 
 def dataset_fingerprint(dataset_root: Path | None) -> dict | None:

@@ -30,7 +30,7 @@ offline preflight is not evidence that the route works.
 | AI-Researcher | 5 | OpenAI-compatible model; service mapping required | blocked until M1–M4 are mapped and credentials exist |
 | AI-Scientist-v2 | 5 | native LLM + VLM allowlist accepts only `gpt-4o-2024-05-13`, `gpt-4o-2024-08-06`, `gpt-4o-mini-2024-07-18`; historical labels are not service IDs | 20 conditions blocked on model identity until a reviewed vision-capable mapping is supplied |
 | ARIS | 5 | upstream release binary is Linux x86_64 only | on non-x86_64 hosts, 20 conditions blocked; on x86_64, model mapping and credentials still required |
-| AutoResearchClaw | 5 | OpenAI-compatible model; BabyLM route requires a GPU; service mapping required | one real startup attempted on PsyDefDetect; the empty-goal compatibility patch is applied but not re-run; root-level finalization remains blocked |
+| AutoResearchClaw | 5 | OpenAI-compatible model; BabyLM route requires a GPU; service mapping required | Bianxie service model passed Stage 01–03 (goal.md 13,296 bytes); Stage 04 rate-limited and the bounded run was stopped; root-level finalization remains blocked |
 | DeepScientist | 5 | OpenAI-compatible model; service mapping required | blocked until M1–M4 are mapped and credentials exist |
 | Dr. Claw | 5 | OpenAI-compatible model; service mapping required | blocked until M1–M4 are mapped and credentials exist |
 | EvoScientist | 5 | OpenAI-compatible model; BabyLM route requires a GPU; service mapping required | blocked until M1–M4 are mapped and credentials exist; BabyLM also needs GPU |
