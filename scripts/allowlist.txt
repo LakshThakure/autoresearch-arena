@@ -52,6 +52,7 @@ docs/metric-system.md
 docs/participant_quickstart.md
 docs/participant_quickstart.zh-CN.md
 docs/rules.md
+docs/run-record.md
 docs/scorer-contracts.md
 docs/validation-semantics.md
 judge/hybrid_judge.py
@@ -109,6 +110,7 @@ scripts/forbidden-hosts.txt
 scripts/gitleaks.toml
 scripts/preflight.py
 scripts/render_leaderboard.py
+scripts/run_record.py
 scripts/runner/my_framework_wrapper.sh
 scripts/selfcheck_tdc.sh
 scripts/setup_datasets.sh
@@ -145,6 +147,7 @@ templates/submission/golden_tdc_admet_tox/workspace/reproduce.sh
 templates/submission/golden_tdc_admet_tox/workspace/research_idea.json
 templates/submission/prompt.txt.template
 tests/test_arena.py
+tests/test_arena_contracts.py
 tests/test_adapter_compat.py
 tests/test_builtin_adapters.py
 tests/test_judge_contracts.py
