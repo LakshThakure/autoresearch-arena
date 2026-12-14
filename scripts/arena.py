@@ -79,6 +79,7 @@ def load_adapter(directory: Path, *, builtin: bool) -> dict:
         raise ArenaError(f"{directory}: adapter needs a nonempty name and an ID other than 'all'")
     if builtin and directory.name != identifier:
         raise ArenaError(f"{directory}: built-in adapter ID must match its directory")
+    _validate_upstream_metadata(adapter, directory, required=builtin)
     topics = adapter.get("topics")
     if not isinstance(topics, dict) or not topics or set(topics) - TOPICS.keys():
         raise ArenaError(f"{directory}: topics must list known benchmark IDs")
@@ -102,6 +103,8 @@ def load_adapter(directory: Path, *, builtin: bool) -> dict:
             raise ArenaError(f"{identifier}/{topic}: unknown runtime verification status")
         if "gpu" in route and not isinstance(route["gpu"], bool):
             raise ArenaError(f"{identifier}/{topic}: gpu must be a boolean")
+        if builtin:
+            _validate_builtin_entry_files(identifier, topic, route, directory)
         if "dockerfile" in route:
             dockerfile = route["dockerfile"]
             if not builtin or not isinstance(dockerfile, str):
@@ -109,12 +112,51 @@ def load_adapter(directory: Path, *, builtin: bool) -> dict:
             recipe = (directory / dockerfile).resolve()
             if not recipe.is_relative_to(directory) or not recipe.is_file():
                 raise ArenaError(f"{identifier}/{topic}: Dockerfile must be inside the adapter directory")
-            url, commit = adapter.get("upstream_url"), adapter.get("upstream_commit")
-            if not isinstance(url, str) or not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+\.git", url):
-                raise ArenaError(f"{identifier}: an HTTPS GitHub clone URL is required")
-            if not isinstance(commit, str) or not SHA.fullmatch(commit):
-                raise ArenaError(f"{identifier}: an upstream commit SHA is required")
     return dict(adapter, directory=directory)
+
+
+def _validate_upstream_metadata(adapter: dict, directory: Path, *, required: bool) -> None:
+    """Validate the provenance fields shared by built-in adapter manifests.
+
+    Custom manifests may omit them; if present they must still have the right
+    shape so a typo cannot silently turn into unverified provenance.
+    """
+    fields = ("upstream_url", "upstream_commit", "license_spdx", "native_docs")
+    if required:
+        missing = [field for field in fields if field not in adapter]
+        if missing:
+            raise ArenaError(
+                f"{directory}: built-in adapter is missing provenance fields: {', '.join(missing)}"
+            )
+    url = adapter.get("upstream_url")
+    if url is not None and (
+        not isinstance(url, str)
+        or not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+\.git", url)
+    ):
+        raise ArenaError(f"{directory}: upstream_url must be an HTTPS GitHub clone URL")
+    commit = adapter.get("upstream_commit")
+    if commit is not None and (not isinstance(commit, str) or not SHA.fullmatch(commit)):
+        raise ArenaError(f"{directory}: upstream_commit must be a 40-character lowercase SHA")
+    license_spdx = adapter.get("license_spdx")
+    if license_spdx is not None and (
+        not isinstance(license_spdx, str) or not license_spdx.strip()
+    ):
+        raise ArenaError(f"{directory}: license_spdx must be a nonempty SPDX identifier")
+    docs = adapter.get("native_docs")
+    if docs is not None and (not isinstance(docs, str) or not docs.startswith("https://")):
+        raise ArenaError(f"{directory}: native_docs must be an HTTPS URL")
+
+
+def _validate_builtin_entry_files(identifier: str, topic: str, route: dict, directory: Path) -> None:
+    for argument in route.get("command", []):
+        if not argument.startswith("/arena-adapter/"):
+            continue
+        relative = argument.removeprefix("/arena-adapter/")
+        target = (directory / relative).resolve()
+        if not target.is_relative_to(directory) or not target.is_file():
+            raise ArenaError(
+                f"{identifier}/{topic}: adapter entry file is missing or escapes the adapter directory: {relative}"
+            )
 
 
 def load_builtins() -> dict[str, dict]:

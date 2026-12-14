@@ -130,7 +130,7 @@ CODEX_EXEMPT=("docs/rules.md")
 is_public_catalog_file() {
   case "$1" in
     README.md|README.zh-CN.md|.env.example|THIRD_PARTY_NOTICES.md|CONTRIBUTING.md|adapters/README.md|.github/ISSUE_TEMPLATE/*.yml|docs/*.md|contracts/*|adapters/*/*|\
-    scripts/arena.py|scripts/setup_datasets.sh|scripts/render_leaderboard.py|\
+    scripts/arena.py|scripts/preflight.py|scripts/setup_datasets.sh|scripts/render_leaderboard.py|\
     scoring/*|tests/*.py|templates/example-adapter/*|\
     results/*|assets/leaderboard-snapshot.svg|assets/process-profiles.svg|website/*) return 0 ;;
   esac

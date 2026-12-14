@@ -105,6 +105,7 @@ scripts/check-release.sh
 scripts/check_native_marker.sh
 scripts/forbidden-hosts.txt
 scripts/gitleaks.toml
+scripts/preflight.py
 scripts/render_leaderboard.py
 scripts/runner/my_framework_wrapper.sh
 scripts/selfcheck_tdc.sh
@@ -142,6 +143,7 @@ templates/submission/golden_tdc_admet_tox/workspace/reproduce.sh
 templates/submission/golden_tdc_admet_tox/workspace/research_idea.json
 templates/submission/prompt.txt.template
 tests/test_arena.py
+tests/test_adapter_compat.py
 tests/test_builtin_adapters.py
 tests/test_native_marker.py
 tests/test_public_topic_packages.py
