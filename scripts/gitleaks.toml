@@ -27,3 +27,9 @@ regex = '''eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}'''
 id = "credential-assignment"
 description = "Credential-like assignment with value"
 regex = '''(api[_-]?key|token|secret|password|bearer)\s*[:=]\s*["'][^"']{12,}["']'''
+
+[allowlist]
+description = "PsyDefDetect metric name, not a credential"
+paths = ['''adapters/autoresearchclaw/legacy/templates/psydefdetect/config.yaml''']
+regexTarget = "line"
+regexes = ['''metric_key:\s*"macro_f1_positive"''']
