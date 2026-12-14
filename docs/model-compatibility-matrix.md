@@ -24,6 +24,31 @@ entry.
 All 35 routes remain `experimental`. A route declaration, a dry-run, or an
 offline preflight is not evidence that the route works.
 
+## Route probe for PsyDefDetect (2026-12-14)
+
+A live preflight (`scripts/preflight.py --topic psydefdetect --framework all
+--check-runtime`) produced this state on the maintained host:
+
+| framework | status | blocker |
+|---|---|---|
+| AutoResearchClaw | completed | independent host score, `rank_eligible: true`; no blocker |
+| AI-Researcher | needs verification | adapter runtime image not cached; native finalizer still uses a workspace subdirectory |
+| AI-Scientist-v2 | blocked | native LLM/VLM allowlist requires a reviewed vision model; runtime image not cached |
+| ARIS | needs verification | adapter runtime image not cached |
+| DeepScientist | needs verification | adapter runtime image not cached; native finalizer still uses a workspace subdirectory |
+| Dr. Claw | needs verification | adapter runtime image not cached |
+| EvoScientist | needs verification | adapter runtime image not cached |
+
+The adapter images must be built from their pinned Dockerfiles. On this host the
+registry connection timed out while fetching the shared `uv` base image, so the
+builds did not run. Prebuilt `*:runtime-ready` images exist locally, but they
+are framework-independent or older builds and do not contain the pinned
+`/opt/framework` checkout, so they are not substitutes for the adapter images.
+AI-Scientist-v2 additionally remains blocked until a vision-capable model from
+its native allowlist is authorized; do not rename another model to bypass it.
+
+This is an environment/build result, not a framework success or failure.
+
 ## Framework constraints
 
 | framework | task routes | model / platform constraint | offline preflight result |

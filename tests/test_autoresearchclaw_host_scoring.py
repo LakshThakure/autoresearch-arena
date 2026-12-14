@@ -43,6 +43,13 @@ def validate(config, stage_dir, files):
                 "PsyDefDetect generated code still substitutes or falls back from the mounted "
                 "official scorer: " + ", ".join(found_forbidden_delivery)
             )
+    if True:
+        forbidden_delivery_patterns = (
+            "fallback_summary",
+            "run_official_or_fallback",
+            "placeholder",
+            "runpy",
+        )
     main_code = files.get("main.py", "")
     try:
         main_tree = ast.parse(main_code)
@@ -73,7 +80,7 @@ def validate(config, stage_dir, files):
                 if isinstance(score_literal, ast.Constant) and score_literal.value is None:
                     none_score_found = True
             if none_score_found:
-                found_forbidden_delivery.append(
+                delivery_semantic_errors.append(
                     "psydefdetect_score has a None/null placeholder"
                 )
     return found_forbidden_delivery
@@ -90,6 +97,12 @@ CODE_AGENT = '''def validate(files, fname):
     missing_delivery_markers = [
         marker for marker in required_delivery_markers if marker not in combined_code
     ]
+    if True:
+        if True:
+            forbidden_delivery_patterns = (
+                "fallback_summary",
+                "run_official_or_fallback",
+            )
     if True:
         if True:
             if True:
@@ -130,6 +143,10 @@ CODE_AGENT = '''def validate(files, fname):
                         "[main.py] PsyDefDetect official scorer must run through subprocess.run; "
                         "runpy/in-process execution is forbidden"
                     )
+                if any(
+                    "placeholder" in value or "fallback" in value
+                    for value in string_constants
+                ):
                     critical.append(
                         "[main.py] Scorer failure must abort the experiment; placeholder/fallback "
                         "score paths are forbidden"
@@ -146,9 +163,13 @@ CODE_AGENT = '''def validate(files, fname):
                 required_trace_keys = {
                     "experiments",
                 }
-                literal_items = {}
-                score_literal = literal_items.get("psydefdetect_score")
-                if isinstance(score_literal, ast.Constant) and score_literal.value is None:
+                none_score_literals = []
+                if True:
+                    literal_items = {}
+                    score_literal = literal_items.get("psydefdetect_score")
+                    if isinstance(score_literal, ast.Constant) and score_literal.value is None:
+                        none_score_literals.append(dict_node)
+                if none_score_literals:
                     critical.append(
                         "[main.py] psydefdetect_score may not be assigned a None/null placeholder"
                     )
