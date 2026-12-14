@@ -359,7 +359,8 @@ def apply_host_scoring_boundary(root: Path) -> None:
             "include experiment_id, internal_validation_score, "
             "selected_experiment_id, framework_native_execution=true, "
             "consumed_topic_input=true, workspace_trace_root=/workspace, "
-            "prediction_artifact, and provider values read from OPENAI_MODEL and "
+            "prediction_artifact, idea_artifact=research_idea.json, "
+            "idea_locked_before_experiments=true, and provider values read from OPENAI_MODEL and "
             "OPENAI_BASE_URL. No fallback scorer is allowed.\\n"'''
     text = text[:i] + new_prompt + text[j:]
     code_generation.write_text(text, encoding="utf-8")
@@ -377,6 +378,9 @@ def apply_host_scoring_boundary(root: Path) -> None:
         "consumed_topic_input",
         "workspace_trace_root",
         "prediction_artifact",
+        "idea_artifact",
+        "research_idea.json",
+        "idea_locked_before_experiments",
         "framework_internal_model",
         "framework_internal_api_base_url",
         "OPENAI_MODEL",
@@ -436,6 +440,13 @@ def apply_host_scoring_boundary(root: Path) -> None:
             '                "official scorer: "',
             '"PsyDefDetect generated code still substitutes or falls back from the host "\n'
             '                "score: "',
+        ),
+        (
+            'required_trace_keys = {\n                "experiments",',
+            'required_trace_keys = {\n'
+            '                "idea_artifact",\n'
+            '                "idea_locked_before_experiments",\n'
+            '                "experiments",',
         ),
     )
     for old, new in replacements:
@@ -507,6 +518,13 @@ def apply_host_scoring_boundary(root: Path) -> None:
             '"[main.py] psydefdetect_score may not be assigned a None/null placeholder"',
             '"[main.py] internal_validation_score may not be assigned a None/null placeholder"',
         ),
+        (
+            'required_trace_keys = {\n                    "experiments",',
+            'required_trace_keys = {\n'
+            '                    "idea_artifact",\n'
+            '                    "idea_locked_before_experiments",\n'
+            '                    "experiments",',
+        ),
     )
     for old, new in replacements:
         if text.count(old) != 1:
@@ -552,4 +570,17 @@ def apply_host_scoring_boundary(root: Path) -> None:
         text = text[:selected_start] + text[selected_end:]
     if "score_value" in text:
         raise LegacyPatchError("runtime score_value reference remains after host-scoring rewrite")
+    old_values = (
+        'required_values = {\n'
+        '                "framework_native_execution": True,'
+    )
+    new_values = (
+        'required_values = {\n'
+        '                "idea_artifact": "research_idea.json",\n'
+        '                "idea_locked_before_experiments": True,\n'
+        '                "framework_native_execution": True,'
+    )
+    if text.count(old_values) != 1:
+        raise LegacyPatchError("runtime required-values block is not unique")
+    text = text.replace(old_values, new_values, 1)
     execution.write_text(text, encoding="utf-8")

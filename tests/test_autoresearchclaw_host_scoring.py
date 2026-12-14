@@ -143,6 +143,9 @@ CODE_AGENT = '''def validate(files, fname):
                     critical.append(
                         "[main.py] Missing subprocess.run(..., check=True) official scorer call"
                     )
+                required_trace_keys = {
+                    "experiments",
+                }
                 literal_items = {}
                 score_literal = literal_items.get("psydefdetect_score")
                 if isinstance(score_literal, ast.Constant) and score_literal.value is None:
@@ -163,6 +166,10 @@ def validate(topic, workspace_root, stage_dir, experiments):
         old_checks = _old_local_scorer_checks()
         trace_payload: dict[str, Any] | None = None
         experiments = trace_payload.get("experiments")
+        if True:
+            required_values = {
+                "framework_native_execution": True,
+            }
         if not isinstance(experiments, list):
             handoff_errors.append("experiments missing")
         else:

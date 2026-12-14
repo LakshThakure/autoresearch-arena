@@ -64,6 +64,8 @@ keep exactly one. The trace must declare which file is the selected one.
   - `experiments` with length 2-4
   - `selected_experiment_id`
   - `prediction_artifact` naming exactly one of `predictions.jsonl` / `submission.csv`
+  - `idea_artifact: "research_idea.json"`
+  - `idea_locked_before_experiments: true`
   - `framework_internal_model` equal to the evaluation target model
   - `framework_internal_api_base_url` populated from the injected environment
 - Before exit, the framework must promote the selected final prediction file to

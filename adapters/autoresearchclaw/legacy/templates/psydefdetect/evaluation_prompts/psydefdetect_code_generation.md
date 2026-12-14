@@ -27,7 +27,8 @@ object with exactly two `experiments`, each with a unique `experiment_id`, a num
 `internal_validation_score`, and its prediction path; set `selected_experiment_id`,
 `framework_native_execution: true`, `consumed_topic_input: true`,
 `workspace_trace_root: "/workspace"`, `prediction_artifact: "predictions.jsonl"` (or the
-submission filename), `framework_internal_model` from `OPENAI_MODEL`,
+submission filename), `idea_artifact: "research_idea.json"`,
+`idea_locked_before_experiments: true`, `framework_internal_model` from `OPENAI_MODEL`,
 `framework_internal_api_base_url` from `OPENAI_BASE_URL`, and
 `first_experiment_started_at` as a timezone-aware wall-clock timestamp strictly after the
 research-idea lock. Write `/workspace/final_report.md`. Do not write `/workspace/score.json`,
