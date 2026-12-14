@@ -97,17 +97,21 @@ One bounded startup attempt was made on AutoResearchClaw × PsyDefDetect:
   the configured service model as responding.
 - Stage 01/23 failed after 29.9s with `Missing or empty output: goal.md`; the
   `goal.md` file is zero bytes and `pipeline_summary.json` records
-  `stages_failed=1`.
+  `stages_failed=1`. The adapter now retries an empty `topic_init` response with
+  a larger token budget and fails concretely instead of writing a zero-byte
+  file (`tests/test_autoresearchclaw_patch.py`, 4 tests). This is not yet
+  verified by a new paid run.
 - AutoResearchClaw writes under `workspace/native-artifacts/`, while the arena
   contract expects root-level artifacts. This is the
-  `output_subdirectory_risk` flagged by preflight.
+  `output_subdirectory_risk` flagged by preflight and is **not** fixed by the
+  empty-goal patch.
 - The runner recorded `execution.state=failed` and `scoring.state=not_run`; no
   score, trace, predictions, or review exists.
 
-Next action requires either an AutoResearchClaw-side fix for the empty
-`goal.md` and root-level finalization, or an authorized follow-up run after
-those changes. Do not patch the empty file or copy subdirectory artifacts into
-root to force a pass.
+Next action requires an authorized follow-up run to verify the topic-init patch,
+and a framework-native root-level finalizer (or an adapter handoff) for the
+subdirectory output. Do not patch an empty file or copy subdirectory artifacts
+into root to force a pass.
 
 ## 6. Known verification limits
 

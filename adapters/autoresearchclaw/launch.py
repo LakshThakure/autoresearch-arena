@@ -5,6 +5,9 @@ import os
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from topic_init_patch import patch_topic_init  # noqa: E402
+
 
 workspace = Path(os.environ['WORKSPACE'])
 objective = Path('/input/prompt.txt').read_text(encoding='utf-8')
@@ -34,6 +37,8 @@ config = {
 config_path = Path('/tmp/researchclaw-arena.yaml')
 # JSON is a subset of YAML and quotes user-provided values correctly.
 config_path.write_text(json.dumps(config), encoding='utf-8')
+# Empty topic_init content is an LLM failure, not a valid zero-byte goal.
+patch_topic_init()
 os.execvp('researchclaw', [
     'researchclaw', 'run', '--config', str(config_path), '--topic', objective,
     '--output', str(workspace / 'native-artifacts'), '--auto-approve',

@@ -26,6 +26,7 @@ adapters/aris/launch.py
 adapters/autoresearchclaw/Dockerfile
 adapters/autoresearchclaw/adapter.json
 adapters/autoresearchclaw/launch.py
+adapters/autoresearchclaw/topic_init_patch.py
 adapters/deepscientist/Dockerfile
 adapters/deepscientist/adapter.json
 adapters/deepscientist/launch.py
@@ -158,6 +159,7 @@ templates/submission/prompt.txt.template
 tests/test_arena.py
 tests/test_arena_contracts.py
 tests/test_adapter_compat.py
+tests/test_autoresearchclaw_patch.py
 tests/test_builtin_adapters.py
 tests/test_judge_contracts.py
 tests/test_native_marker.py

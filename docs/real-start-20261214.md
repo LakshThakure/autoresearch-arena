@@ -55,6 +55,22 @@ Raw run directories and logs must not be committed to Git.
    scoring result. It must be diagnosed by AutoResearchClaw or with an
    authorized follow-up run; the empty file must not be patched by the runner.
 
+## Follow-up fix (offline, not yet re-run)
+
+The adapter now applies `adapters/autoresearchclaw/topic_init_patch.py` at
+container start. It mirrors the upstream `code_generation` R13-3 pattern:
+
+- the first `topic_init` call uses at least 8192 tokens;
+- empty content is retried once with 32768 tokens;
+- if the retry is still empty, the stage raises a concrete
+  `empty goal after retry` error instead of writing a zero-byte `goal.md`.
+
+The patch was exercised against the real pinned framework source inside the
+image with a fake LLM: first empty → retry budget `[8192, 32768]` → non-empty
+goal; both empty → explicit error and no `goal.md` file. Unit coverage:
+`tests/test_autoresearchclaw_patch.py` (4 tests). This fix has **not** been
+verified by another paid run.
+
 ## Evidence level
 
 | claim | result |
