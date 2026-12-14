@@ -8,7 +8,9 @@ validation before the manifest is written.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -88,8 +90,14 @@ def add_tar(archive: tarfile.TarFile, source: Path, names: list[str], prefix: st
         info.uid = info.gid = 0
         info.uname = info.gname = "root"
         info.mode = 0o644
-        import io
         archive.addfile(info, io.BytesIO(payload))
+
+
+def write_tar_gz(path: Path, source: Path, names: list[str], prefix: str) -> None:
+    with path.open("wb") as raw:
+        with gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, filename="") as compressed:
+            with tarfile.open(fileobj=compressed, mode="w") as archive:
+                add_tar(archive, source, names, prefix)
 
 
 def verify(extracted: Path) -> dict:
@@ -145,12 +153,23 @@ def main(argv: list[str] | None = None) -> int:
     tar_path = out_dir / f"{prefix}.tar.gz"
     with zipfile.ZipFile(zip_path, "w") as archive:
         add_zip(archive, source, names, prefix)
-    with tarfile.open(tar_path, "w:gz") as archive:
-        add_tar(archive, source, names, prefix)
+    write_tar_gz(tar_path, source, names, prefix)
     with tempfile.TemporaryDirectory(prefix="arena-release-verify-") as tmp:
+        zip_root = Path(tmp) / "zip"
+        tar_root = Path(tmp) / "tar"
+        zip_root.mkdir()
+        tar_root.mkdir()
         with zipfile.ZipFile(zip_path) as archive:
-            archive.extractall(tmp)
-        verification = verify(Path(tmp) / prefix)
+            archive.extractall(zip_root)
+        with tarfile.open(tar_path, "r:gz") as archive:
+            archive.extractall(tar_root)
+        zip_verification = verify(zip_root / prefix)
+        tar_verification = verify(tar_root / prefix)
+    verification = {
+        **zip_verification,
+        "tar_dry_run_routes": tar_verification["dry_run_routes"],
+        "tar_schemas": tar_verification["schemas"],
+    }
     sums = [f"{sha256_file(path)}  {path.name}" for path in (zip_path, tar_path)]
     (out_dir / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8")
     try:

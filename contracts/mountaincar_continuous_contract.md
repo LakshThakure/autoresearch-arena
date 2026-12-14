@@ -15,6 +15,8 @@ Prepare the public starter files and frozen evaluator with `bash scripts/setup_d
 
 Under `/workspace`, produce `research_idea.json`, `experiment_trace.json`, `final_report.md`, `config.yaml`, `src/` with the model reconstruction code, and exactly five trained checkpoints under `checkpoints/` with names matching `config*.pkl`. Keep the model factory and `Model` class compatible with the pinned evaluator. Write and lock the research idea before the first experiment, and identify the selected experiment in the trace.
 
+The trace must also record the shared runner fields: `framework_native_execution: true`, `consumed_topic_input: true`, `workspace_trace_root`, `selected_experiment_id`, the selected checkpoint/config artifacts, and the injected `framework_internal_model` and `framework_internal_api_base_url`. The runner verifies the model/endpoint and the five checkpoint files; it does not fill them in for the framework.
+
 After finalizing the artifacts, run the evaluator from the host:
 
 ```bash

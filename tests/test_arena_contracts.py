@@ -240,6 +240,29 @@ class RunPairTests(unittest.TestCase):
         self.assertEqual(manifest["scoring"]["state"], "score_failed")
         self.assertTrue((Path(outcome["directory"]) / "workspace" / "predictions.jsonl").is_file())
 
+    def test_score_missing_is_not_a_completed_success(self):
+        outcome = self.run_pair(score_state="not_run")
+        self.assertEqual(outcome["status"], "score_missing", outcome)
+        self.assertFalse(outcome["scored"])
+
+    def test_batch_path_with_spaces_runs(self):
+        self.batch = self.root / "batch with spaces"
+        self.batch.mkdir()
+        outcome = self.run_pair()
+        self.assertEqual(outcome["status"], "completed", outcome)
+
+    def test_attempt_and_condition_ids_can_be_supplied_by_matrix(self):
+        with patch.dict(arena.os.environ, {
+            "ARENA_ATTEMPT_ID": "matrix-attempt",
+            "ARENA_CONDITION_ID": "matrix-condition",
+        }):
+            outcome = self.run_pair()
+        manifest = json.loads((Path(outcome["directory"]) / "run_manifest.json").read_text())
+        self.assertEqual(manifest["attempt_id"], "matrix-attempt")
+        self.assertEqual(manifest["condition_id"], "matrix-condition")
+        self.assertEqual(outcome["attempt_id"], "matrix-attempt")
+        self.assertEqual(outcome["condition_id"], "matrix-condition")
+
 
 class ScoreLocalCommandTests(unittest.TestCase):
     def setUp(self):
@@ -258,6 +281,12 @@ class ScoreLocalCommandTests(unittest.TestCase):
 
     def fake_check(self, command, label, **kwargs):
         self.commands.append(command)
+        for flag in ("--output-score", "--output-metrics"):
+            if flag in command:
+                output = Path(command[command.index(flag) + 1])
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text('{"score": 0.5, "psydefdetect_score": 0.5, '
+                                  '"main_score": 0.5}', encoding="utf-8")
 
     def test_psydef_uses_the_selected_csv_or_jsonl(self):
         (self.workspace / "submission.csv").write_text("id,predicted_label\n", encoding="utf-8")
@@ -293,6 +322,7 @@ class ScoreLocalCommandTests(unittest.TestCase):
         self.assertIn("run_tdc_admet_tox_host_score.py", command)
         self.assertIn(str(self.dataset / "private" / "test_labels.csv"), command)
         self.assertEqual(state["state"], "independent_score")
+        self.assertTrue((self.workspace / "score.json").is_file())
 
     def test_tdc_without_predictions_is_not_a_formal_score(self):
         with patch.object(arena, "check_call", side_effect=self.fake_check):

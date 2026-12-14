@@ -10,7 +10,7 @@ not connected to the private paper archive, Docker, a GPU, or a paid model API.
 |---|---|---|---|
 | Docker Engine (server reachable) | every built-in route runs in a container | all 35 routes / 140 conditions | `docker info` |
 | Linux x86_64 host | ARIS ships an upstream x86_64 release binary | 5 ARIS routes × 4 model labels = 20 conditions | `uname -m` |
-| GPU where a route declares `gpu: true` | native framework requirement | only routes whose `adapter.json` sets `"gpu": true`; currently none of the built-ins | `nvidia-smi` |
+| GPU where a route declares `gpu: true` | native framework requirement | 8 conditions: AutoResearchClaw and EvoScientist on BabyLM × 4 model labels; all other built-in routes declare no GPU | `nvidia-smi` |
 | Dataset downloads | ARC, TDC, PsyDefDetect, MountainCar, BabyLM inputs | all five topics | `bash scripts/setup_datasets.sh` |
 | Authorized model endpoint/key | framework reasoning and any Judge run | all conditions that make API calls | fill local `.env`; never commit it |
 | Authorized budget | real runs and process reviews cost money | every real attempt; costs are left blank when unavailable | explicit owner approval |
@@ -92,5 +92,8 @@ equivalent is required.
 - A green matrix row means the scheduler recorded a result; only
   `rank_eligible: true` with an independent score is leaderboard-eligible.
 - BabyLM remains framework self-reported and is not independently evaluated.
+- TDC containers enforce 4 vCPU, 16 GiB and a PID limit. The contract's 10 GiB
+  disk and `injected_llm_relay_only` network policy are recorded obligations in
+  the trace, not kernel-enforced by the runner; do not claim otherwise.
 - The release gate's historical-label rules were preserved; new public scripts
   were added to its existing public-catalog scope rather than exempted from it.

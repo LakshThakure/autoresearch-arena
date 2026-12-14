@@ -30,6 +30,13 @@ TOPIC_FAMILIES = {
     "mountaincar": "mountaincar",
     "babylm": "babylm",
 }
+CANONICAL_TOPIC = {
+    "arc": "arc_wbe_2026",
+    "psydef": "psydefdetect",
+    "tdc": "tdc_admet_tox",
+    "mountaincar": "mountaincar_continuous",
+    "babylm": "babylm",
+}
 TOPIC_IDS = tuple(topic for topic in TOPIC_FAMILIES if topic not in {"arc", "psydef", "tdc", "mountaincar"})
 TOPIC_TOKENS = tuple(sorted(TOPIC_FAMILIES, key=len, reverse=True))
 
@@ -139,7 +146,7 @@ def _legacy_directory(run_dir: Path) -> dict[str, object] | None:
         else:
             return None
         return {
-            "topic": TOPIC_FAMILIES[topic] if topic in {"arc", "psydef", "tdc", "mountaincar"} else topic,
+            "topic": CANONICAL_TOPIC.get(topic, topic),
             "framework": framework,
             "model": None,
             "model_source": "unknown",
@@ -159,7 +166,7 @@ def _legacy_directory(run_dir: Path) -> dict[str, object] | None:
         for token in TOPIC_TOKENS:
             if remainder == token or remainder.startswith(token + "-"):
                 return {
-                    "topic": token if token not in {"arc", "psydef", "tdc", "mountaincar"} else token,
+                    "topic": CANONICAL_TOPIC.get(token, token),
                     "framework": framework,
                     "model": None,
                     "model_source": "unknown",

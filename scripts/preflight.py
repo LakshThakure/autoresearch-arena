@@ -135,17 +135,17 @@ def _preflight_reasons(
     if resolved is not None and resolved != model:
         checks["model_alias_applied"] = True
     effective_model = resolved or model
-    if identifier == "ai-scientist-v2":
-        if model in labels:
-            reasons.append(
-                _reason(
-                    "historical_model_label_unmapped",
-                    "AI-Scientist-v2 received a historical display label without an "
-                    "authorized service mapping. Provide the actual service-returned model ID "
-                    "and evidence that it is vision-capable; a label is not a model ID.",
-                )
+    if model in labels and resolved is None:
+        reasons.append(
+            _reason(
+                "historical_model_label_unmapped",
+                "a historical display label is not a service model ID. Provide an explicit "
+                "reviewed mapping (ARENA_MODEL_ALIASES or --model-map); do not substitute "
+                "another model or rename it.",
             )
-        elif effective_model not in AI_SCIENTIST_V2_SUPPORTED_MODELS:
+        )
+    if identifier == "ai-scientist-v2":
+        if effective_model not in AI_SCIENTIST_V2_SUPPORTED_MODELS:
             reasons.append(
                 _reason(
                     "model_not_in_native_allowlist",

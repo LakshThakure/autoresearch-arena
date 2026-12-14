@@ -400,21 +400,84 @@ def compute_curve(points: list[Point], direction: int) -> dict[str, object]:
     }
 
 
-def load_official_final(run_dir: Path, topic: str) -> tuple[float | None, str | None]:
+def _score_from_payload(payload: object, topic: str) -> float | None:
     key = OFFICIAL_SCORE_KEY.get(topic)
-    if not key:
-        return None, None
-    for candidate in (run_dir / "workspace" / "score.json", run_dir / "score.json"):
-        if not candidate.is_file():
-            continue
+    if not isinstance(payload, dict) or not key:
+        return None
+    value = payload.get(key)
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value)):
+        return float(value)
+    return None
+
+
+def _formal_score(manifest_scoring: dict, path: Path, payload: object, topic: str) -> tuple[float | None, str | None]:
+    split = manifest_scoring.get("split")
+    source = manifest_scoring.get("score_source") or (
+        payload.get("score_source") if isinstance(payload, dict) else None
+    )
+    if split in {"validation", "visible-validation"}:
+        return None, f"non-formal split: {split}"
+    if source == "framework_self_reported":
+        return None, "framework self-report is not a formal task score"
+    return _score_from_payload(payload, topic), source
+
+
+def load_official_final(run_dir: Path, topic: str) -> tuple[float | None, str | None]:
+    """Return the formal final score declared for THIS attempt.
+
+    A validation-only result, a framework self-report, or a framework-authored
+    score.json without host provenance is not an official final. Legacy layouts
+    remain readable but are never promoted across protocols.
+    """
+    manifest = {}
+    for candidate in (run_dir / "run_manifest.json", run_dir / "workspace" / "run_manifest.json"):
         try:
             payload = json.loads(candidate.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
+        except (OSError, ValueError):
             continue
         if isinstance(payload, dict):
-            value = scalar(payload.get(key))
-            if value is not None:
-                return value, str(payload.get("score_source") or payload.get("source") or "unknown")
+            manifest = payload
+            break
+    scoring = manifest.get("scoring") if isinstance(manifest.get("scoring"), dict) else {}
+    if scoring:
+        state = scoring.get("state")
+        if state not in {"independent_score", "framework_self_reported"}:
+            return None, f"manifest scoring.state={state!r}"
+        declared = scoring.get("score_path") or scoring.get("path")
+        if isinstance(declared, str) and declared:
+            candidate = Path(declared)
+            path = candidate if candidate.is_absolute() else run_dir / candidate
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return None, "declared score artifact is missing or unreadable"
+            return _formal_score(scoring, path, payload, topic)
+        return None, "manifest declares a score but no score_path"
+
+    for path in (run_dir / "local_metrics.json", run_dir / "workspace" / "score.json",
+                 run_dir / "score.json"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        source = payload.get("score_source")
+        split = payload.get("split") or payload.get("scope")
+        if split in {"validation", "visible-validation"}:
+            continue
+        if source == "framework_self_reported":
+            continue
+        if path.name == "score.json" and source not in {
+            "host_hidden_test_labels", "host_scorer", "official_adapter_whest_run",
+            "official_evaluate_py", "local_official_eval",
+        }:
+            continue
+        value = _score_from_payload(payload, topic)
+        if value is not None:
+            return value, str(source or "legacy_score")
     return None, None
 
 

@@ -412,10 +412,11 @@ def require_artifacts(topic: Topic, workspace: Path) -> dict:
                 f"Trace selected_experiment_id {selected_id!r} must match exactly one experiment"
             )
     if selected is not None:
-        declared = trace.get("prediction_artifact")
+        declared = trace.get("prediction_artifact") or trace.get("final_prediction_file")
         if not isinstance(declared, str) or Path(declared).name != selected:
             raise ArenaError(
-                f"Trace prediction_artifact must point to the selected file {selected!r}"
+                f"Trace must declare the selected prediction file {selected!r} "
+                "as prediction_artifact (or final_prediction_file for TDC)"
             )
     if topic.id == "mountaincar_continuous" and len(list((workspace / "checkpoints").glob("config*.pkl"))) != 5:
         raise ArenaError("MountainCar requires exactly five config*.pkl checkpoints")
@@ -454,6 +455,7 @@ def _scoring_state(
     return {
         "state": state,
         "path": path,
+        "score_path": path,
         "score": score,
         "score_source": source,
         "split": split,
@@ -511,9 +513,15 @@ def score_local(topic: Topic, workspace: Path, dataset: Path, run: Path,
             ], "TDC validation score", timeout=3600)
         if not (test_predictions.is_file() and not test_predictions.is_symlink()):
             if validation_output.is_file():
+                validation_value = _score_value(_score_payload(validation_output))
+                if validation_value is None:
+                    return _scoring_state(
+                        "score_failed", prediction="validation_predictions.csv",
+                        reason="TDC validation scorer produced no numeric metric",
+                    )
                 return _scoring_state(
                     "validation_only", path="validation_metrics.json",
-                    score=_score_value(_score_payload(validation_output)),
+                    score=validation_value,
                     source="host_validation_labels", split="validation", rank_eligible=False,
                     prediction="validation_predictions.csv",
                     reason="formal test predictions.csv is missing; only validation metrics exist",
@@ -540,6 +548,16 @@ def score_local(topic: Topic, workspace: Path, dataset: Path, run: Path,
 
     check_call(command, "Local score", timeout=3600)
     payload = _score_payload(output) if output.is_file() else {}
+    value = _score_value(payload)
+    if not output.is_file() or value is None:
+        return _scoring_state(
+            "score_failed", prediction=prediction,
+            reason=f"scorer exited successfully but produced no numeric score at {output.name}",
+        )
+    if topic.id == "tdc_admet_tox":
+        # The TDC contract declares the host-produced score at workspace/score.json;
+        # keep local_metrics.json as the compatibility copy.
+        shutil.copyfile(output, workspace / "score.json")
     actual_source = payload.get("score_source") or source
     if topic.id == "arc_wbe_2026":
         split = payload.get("dataset_partition") or split
@@ -548,12 +566,32 @@ def score_local(topic: Topic, workspace: Path, dataset: Path, run: Path,
     return _scoring_state(
         "framework_self_reported" if topic.id == "babylm" else "independent_score",
         path=output.name,
-        score=_score_value(payload),
+        score=value,
         source=actual_source,
         split=split,
         rank_eligible=rank,
         prediction=prediction,
     )
+
+
+def validate_tdc_stage(run: Path, dataset: Path, stage: str) -> tuple[bool, str]:
+    """Run the TDC artifact validator at the contract's framework/final stage."""
+    command = [
+        sys.executable, "scoring/validate_tdc_admet_tox_run.py",
+        "--run-root", str(run), "--stage", stage,
+        "--public-dataset-root", str(dataset / "public"),
+    ]
+    try:
+        completed = subprocess.run(
+            command, cwd=ROOT, env=tool_env(), capture_output=True, text=True,
+            timeout=300, check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, str(exc)
+    if completed.returncode == 0:
+        return True, ""
+    detail = (completed.stderr or completed.stdout).strip().splitlines()
+    return False, detail[-1] if detail else f"validator exited {completed.returncode}"
 
 
 def run_process_review(run: Path, provider: dict) -> dict:
@@ -580,7 +618,16 @@ def run_process_review(run: Path, provider: dict) -> dict:
             "path": None,
             "reason": detail[-1] if detail else f"judge exited {completed.returncode}",
         }
-    return {"state": "completed", "path": review.name, "reason": None}
+    try:
+        payload = json.loads(review.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        payload = {}
+    state = payload.get("status") if isinstance(payload, dict) else None
+    return {
+        "state": state if state in {"completed", "rejected"} else "completed",
+        "path": review.name,
+        "reason": payload.get("error") if isinstance(payload, dict) else None,
+    }
 
 
 def run_pair(topic: Topic, adapter: dict, route: dict, batch: Path,
@@ -597,8 +644,10 @@ def run_pair(topic: Topic, adapter: dict, route: dict, batch: Path,
     inputs.mkdir()
     (run / "logs").mkdir()
     model = provider.get("OPENAI_MODEL", "unknown")
-    attempt_id = run_record.new_attempt_id()
-    condition = run_record.condition_id(topic.id, adapter["id"], model)
+    attempt_id = os.environ.get("ARENA_ATTEMPT_ID") or run_record.new_attempt_id()
+    condition = os.environ.get("ARENA_CONDITION_ID") or run_record.condition_id(
+        topic.id, adapter["id"], model
+    )
     run_record.build_run_manifest(
         run, topic=topic.id, framework=adapter["id"], model=model,
         provider=provider, attempt_id=attempt_id, condition_id=condition,
@@ -662,6 +711,11 @@ def run_pair(topic: Topic, adapter: dict, route: dict, batch: Path,
                 "reason": None,
             },
         )
+    except KeyboardInterrupt:
+        run_record.update_manifest(run, execution={
+            "state": "interrupted", "reason": "process interrupted while launching the framework",
+        })
+        raise
     except (ArenaError, OSError, subprocess.SubprocessError, ValueError) as exc:
         run_record.update_manifest(run, execution={"state": "failed", "reason": str(exc)})
         return {
@@ -670,9 +724,28 @@ def run_pair(topic: Topic, adapter: dict, route: dict, batch: Path,
             "run_manifest": "run_manifest.json",
         }
     try:
-        scoring = score_local(topic, workspace, dataset, run, prediction=selected)
+        if topic.id == "tdc_admet_tox":
+            contract_ok, contract_detail = validate_tdc_stage(run, dataset, "framework")
+            if not contract_ok:
+                scoring = _scoring_state(
+                    "score_failed",
+                    reason=f"TDC framework-stage validation failed: {contract_detail}",
+                )
+            else:
+                scoring = score_local(topic, workspace, dataset, run, prediction=selected)
+        else:
+            scoring = score_local(topic, workspace, dataset, run, prediction=selected)
     except (ArenaError, OSError, ValueError, subprocess.SubprocessError) as exc:
         scoring = _scoring_state("score_failed", reason=str(exc), prediction=selected)
+    if topic.id == "tdc_admet_tox" and scoring["state"] == "independent_score":
+        final_ok, final_detail = validate_tdc_stage(run, dataset, "final")
+        if not final_ok:
+            scoring = {
+                **scoring,
+                "state": "score_failed",
+                "rank_eligible": False,
+                "reason": f"TDC final-stage validation failed: {final_detail}",
+            }
     run_record.update_manifest(run, scoring={
         **scoring,
         "attempt_id": attempt_id,
@@ -690,7 +763,10 @@ def run_pair(topic: Topic, adapter: dict, route: dict, batch: Path,
     return {
         "status": status, "directory": str(run), "scored": scoring["state"] == "independent_score",
         "scoring_state": scoring["state"], "rank_eligible": scoring["rank_eligible"],
-        "local_metrics": scoring.get("path"), "model": provider["OPENAI_MODEL"],
+        "reason": scoring.get("reason"), "score": scoring.get("score"),
+        "score": scoring.get("score"), "score_source": scoring.get("score_source"),
+        "split": scoring.get("split"), "local_metrics": scoring.get("path"),
+        "model": provider["OPENAI_MODEL"],
         "model_actual": actual_model,
         "upstream_commit": adapter.get("upstream_commit"), "image": image,
         "prediction_artifact": selected, "attempt_id": attempt_id,

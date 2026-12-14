@@ -32,6 +32,13 @@ LEADERBOARD = ROOT / "results" / "leaderboard.csv"
 ADAPTERS_DIR = ROOT / "adapters"
 SCHEMA_VERSION = "arena-matrix/v1"
 PROTOCOL_VERSION = "arena-matrix/v1"
+DATASET_DIRS = {
+    "arc_wbe_2026": "arc_white_box_estimation_2026",
+    "psydefdetect": "psydefdetect",
+    "tdc_admet_tox": "tdc_admet_tox",
+    "mountaincar_continuous": "mountaincar_continuous",
+    "babylm": "babylm",
+}
 
 
 def now_iso() -> str:
@@ -115,15 +122,17 @@ def matrix_version(conditions: list[dict] | None = None) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 
-def condition_fingerprint(condition: dict, version: str) -> str:
+def condition_fingerprint(condition: dict, version: str, runtime: dict | None = None) -> str:
     payload = {
         "matrix_version": version,
+        "protocol": PROTOCOL_VERSION,
         "condition_id": condition["condition_id"],
         "topic": condition["topic"],
         "framework": condition["framework"],
         "model": condition["model"],
         "actual_model": condition.get("actual_model"),
         "adapter_commit": condition.get("adapter_commit"),
+        "runtime": runtime or {},
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
@@ -241,9 +250,13 @@ def preflight_conditions(conditions: list[dict], *, provider: dict[str, str],
                 "historical_model_label_unmapped",
             )
         else:
+            condition_provider = {
+                **provider,
+                "OPENAI_MODEL": actual or condition["display_model"],
+            }
             result = preflight_fn(
                 condition["topic"], manifest, model=actual or condition["display_model"],
-                provider=provider, check_runtime=check_runtime, data_dir=data_dir,
+                provider=condition_provider, check_runtime=check_runtime, data_dir=data_dir,
             )
             result = {"condition": condition, **result}
         results.append(result)
@@ -284,7 +297,10 @@ class Scheduler:
                  matrix_version: str | None = None,
                  provider: dict[str, str] | None = None,
                  model_map: dict[str, str] | None = None,
-                 max_attempts: int = 5):
+                 max_attempts: int = 5,
+                 data_dir: Path | None = None,
+                 timeout: int | None = None,
+                 judge: bool = False):
         self.conditions = conditions
         self.state_path = Path(state_path)
         self.executor = executor or self._execute_with_arena
@@ -293,6 +309,27 @@ class Scheduler:
         self.provider = provider or {}
         self.model_map = model_map or {}
         self.max_attempts = max_attempts
+        self.data_dir = Path(data_dir) if data_dir is not None else None
+        self.timeout = timeout
+        self.judge = judge
+
+    def _runtime_for(self, condition: dict) -> dict:
+        adapter = adapter_manifests().get(condition["framework"], {})
+        dataset = None
+        if self.data_dir is not None:
+            dataset_dir = self.data_dir / DATASET_DIRS.get(condition["topic"], condition["topic"])
+            dataset = run_record.dataset_fingerprint(dataset_dir)
+        endpoint = self.provider.get("OPENAI_BASE_URL", "")
+        return {
+            "code_commit": run_record.code_commit(),
+            "protocol": PROTOCOL_VERSION,
+            "image": (adapter.get("topics") or {}).get(condition["topic"], {}).get("image"),
+            "dataset": dataset,
+            "endpoint_sha256": (hashlib.sha256(endpoint.encode("utf-8")).hexdigest()
+                                if endpoint else None),
+            "timeout_seconds": self.timeout,
+            "max_attempts": self.max_attempts,
+        }
 
     # ── state ────────────────────────────────────────────────────────────
     def _new_state(self) -> dict:
@@ -365,20 +402,30 @@ class Scheduler:
                 condition, "historical display label has no local service-model mapping",
                 "historical_model_label_unmapped",
             )
+        condition_provider = {
+            **self.provider,
+            "OPENAI_MODEL": actual or condition["display_model"],
+        }
         return preflight(
             condition["topic"], manifest, model=actual or condition["display_model"],
-            provider=self.provider, check_runtime=False,
+            provider=condition_provider, check_runtime=False,
         )
 
     def _execute_with_arena(self, condition: dict, attempt_dir: Path) -> dict:
         env = os.environ.copy()
         env.update({k: v for k, v in self.provider.items() if v})
         env["OPENAI_MODEL"] = condition.get("actual_model") or condition["display_model"]
+        env["ARENA_ATTEMPT_ID"] = attempt_dir.name
+        env["ARENA_CONDITION_ID"] = condition["condition_id"]
         command = [
             sys.executable, str(ROOT / "scripts" / "arena.py"), "run",
             "--topic", condition["topic"], "--framework", condition["framework"],
             "--run-dir", str(attempt_dir),
         ]
+        if self.data_dir is not None:
+            command.extend(["--data-dir", str(self.data_dir)])
+        if self.judge:
+            command.append("--judge")
         try:
             completed = subprocess.run(
                 command, cwd=ROOT, env=env, capture_output=True, text=True,
@@ -401,6 +448,8 @@ class Scheduler:
                     "review_state": row.get("review_state"),
                     "reason": row.get("reason"),
                     "attempt_id": row.get("attempt_id"),
+                    "score": row.get("score"),
+                    "model_actual": row.get("model_actual"),
                     "model_usage": row.get("model_usage"),
                     "cost": row.get("cost"),
                 }
@@ -438,9 +487,64 @@ class Scheduler:
             "rank_eligible": bool(result.get("rank_eligible", False)),
             "scoring_state": scoring,
             "review_state": result.get("review_state"),
+            "runner_attempt_id": result.get("attempt_id"),
+            "model_actual": result.get("model_actual"),
             "model_usage": result.get("model_usage"),
             "cost": result.get("cost"),
         }
+
+    def _attempt_intact(self, attempt: dict) -> bool:
+        run_dir = Path(str(attempt.get("run_dir") or ""))
+        if not run_dir.is_dir():
+            return False
+        manifest_path = run_dir / "run_manifest.json"
+        if not manifest_path.is_file():
+            return True
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if not isinstance(manifest, dict):
+            return False
+        if (manifest.get("execution") or {}).get("state") != "completed":
+            return False
+        artifacts = manifest.get("artifacts")
+        if isinstance(artifacts, dict):
+            for relative, row in artifacts.items():
+                if not isinstance(row, dict):
+                    continue
+                path = run_dir / relative
+                if path.is_symlink() or not path.is_file():
+                    return False
+                if row.get("sha256") and run_record.sha256_file(path) != row["sha256"]:
+                    return False
+        return True
+
+    def _attempt_status_from_manifest(self, attempt: dict) -> str | None:
+        if not self._attempt_intact(attempt):
+            return None
+        run_dir = Path(str(attempt.get("run_dir") or ""))
+        manifest_path = run_dir / "run_manifest.json"
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(manifest, dict):
+            return None
+        execution = manifest.get("execution") or {}
+        scoring = manifest.get("scoring") or {}
+        if execution.get("state") != "completed":
+            return None
+        attempt["score"] = scoring.get("score")
+        attempt["rank_eligible"] = bool(scoring.get("rank_eligible", False))
+        attempt["scoring_state"] = scoring.get("state")
+        attempt["runner_attempt_id"] = manifest.get("attempt_id")
+        attempt["model_actual"] = manifest.get("model_actual")
+        if scoring.get("state") == "framework_self_reported":
+            return "self_reported"
+        if scoring.get("state") == "independent_score":
+            return "succeeded"
+        return None
 
     def run(self, *, select: list[str] | None = None, limit: int | None = None,
             retry_failed: bool = False, resume: bool = True) -> dict:
@@ -448,36 +552,62 @@ class Scheduler:
         try:
             state = self._load_state()
             # A process that died mid-attempt leaves running/unknown evidence.
+            # First adopt a genuinely completed runner manifest; otherwise mark
+            # the attempt interrupted rather than blindly re-billing it.
             for row in state["conditions"].values():
                 if row.get("status") != "running":
                     continue
-                row["status"] = "interrupted"
+                adopted = None
                 for attempt in row.get("attempts", []):
                     if attempt.get("status") == "running":
-                        attempt["status"] = "interrupted"
-                        attempt["reason"] = attempt.get("reason") or "process ended while running"
-                        attempt["finished_at"] = attempt.get("finished_at") or now_iso()
+                        adopted = self._attempt_status_from_manifest(attempt)
+                        if adopted:
+                            attempt["status"] = adopted
+                            attempt["finished_at"] = attempt.get("finished_at") or now_iso()
+                row["status"] = adopted or "interrupted"
+                if not adopted:
+                    for attempt in row.get("attempts", []):
+                        if attempt.get("status") == "running":
+                            attempt["status"] = "interrupted"
+                            attempt["reason"] = attempt.get("reason") or "process ended while running"
+                            attempt["finished_at"] = attempt.get("finished_at") or now_iso()
             self._save_state(state)
 
             executed = 0
+            if limit == 0:
+                return state
             for condition in self.conditions:
                 if not _matches_selection(condition, select or []):
                     continue
                 row = state["conditions"][condition["condition_id"]]
-                fingerprint = condition_fingerprint(condition, self.version)
+                fingerprint = condition_fingerprint(
+                    condition, self.version, self._runtime_for(condition)
+                )
                 attempts = row.setdefault("attempts", [])
                 latest = attempts[-1] if attempts else None
-                if (
-                    latest
-                    and latest.get("status") in {"succeeded", "self_reported"}
-                    and latest.get("fingerprint") == fingerprint
-                ):
-                    continue
-                if latest and latest.get("status") in {
+                invalidated = False
+                if latest and latest.get("status") in {"succeeded", "self_reported"}:
+                    intact = (
+                        latest.get("fingerprint") == fingerprint
+                        and self._attempt_intact(latest)
+                    )
+                    if intact:
+                        continue
+                    latest["status"] = "interrupted"
+                    latest["reason"] = "recorded artifacts are absent or the runtime fingerprint changed"
+                    invalidated = True
+                if (not invalidated and latest and latest.get("status") in {
                     "failed", "score_failed", "score_missing", "interrupted"
-                } and not retry_failed:
+                } and not retry_failed):
                     continue
-                if len(attempts) >= self.max_attempts and not retry_failed:
+                if retry_failed and latest is None:
+                    continue
+                if (retry_failed and not invalidated
+                        and latest.get("status") not in {
+                            "failed", "score_failed", "score_missing", "interrupted"
+                        }):
+                    continue
+                if len(attempts) >= self.max_attempts:
                     continue
 
                 result = self.preflight_fn(condition)
@@ -506,6 +636,8 @@ class Scheduler:
                     "rank_eligible": False,
                     "scoring_state": None,
                     "review_state": None,
+                    "runner_attempt_id": None,
+                    "model_actual": condition.get("actual_model") or condition.get("display_model"),
                     "reason": None,
                     "model_usage": None,
                     "cost": None,
@@ -625,25 +757,38 @@ def main(argv: list[str] | None = None) -> int:
                         help="condition id or topic:framework:model")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--retry-failed", action="store_true")
-    parser.add_argument("--resume", action="store_true", default=True)
     parser.add_argument("--model-map", type=Path)
     parser.add_argument("--env-file", type=Path)
     parser.add_argument("--check-runtime", action="store_true")
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
     parser.add_argument("--max-attempts", type=int, default=5)
+    parser.add_argument("--timeout", type=int)
     parser.add_argument("--judge", action="store_true")
     args = parser.parse_args(argv)
+    if args.limit is not None and args.limit < 0:
+        parser.error("--limit must be zero or positive")
+    if args.max_attempts < 1:
+        parser.error("--max-attempts must be positive")
 
     conditions = load_conditions()
     version = matrix_version(conditions)
     model_map = load_model_map(args.model_map)
     conditions = apply_model_map(conditions, model_map)
+    if args.select:
+        conditions = [condition for condition in conditions
+                      if _matches_selection(condition, args.select)]
+        if not conditions:
+            parser.error("no condition matched --select")
+    env_file = args.env_file
+    if env_file is None and (ROOT / ".env").is_file():
+        env_file = ROOT / ".env"
+    provider = provider_environment(env_file)
     if args.dry_run:
         _write_json(args.out, build_plan(conditions, version))
         return 0
     if args.preflight:
         report = preflight_conditions(
-            conditions, provider=provider_environment(args.env_file),
+            conditions, provider=provider,
             model_map=model_map, check_runtime=args.check_runtime, data_dir=args.data_dir,
         )
         _write_json(args.out, report)
@@ -651,10 +796,11 @@ def main(argv: list[str] | None = None) -> int:
 
     scheduler = Scheduler(
         conditions, state_path=args.state, matrix_version=version,
-        provider=provider_environment(args.env_file), model_map=model_map,
-        max_attempts=args.max_attempts,
+        provider=provider, model_map=model_map,
+        max_attempts=args.max_attempts, data_dir=args.data_dir,
+        timeout=args.timeout, judge=args.judge,
     )
-    scheduler.run(select=args.select, limit=args.limit, retry_failed=args.retry_failed)
+    scheduler.run(select=[], limit=args.limit, retry_failed=args.retry_failed)
     summary = scheduler.summary()
     if args.csv:
         export_csv(scheduler, args.csv)
@@ -663,7 +809,8 @@ def main(argv: list[str] | None = None) -> int:
          "status": scheduler._load_state()["conditions"][condition["condition_id"]]["status"]}
         for condition in conditions
     ]})
-    return 0 if summary["by_condition_status"].get("failed", 0) == 0 else 1
+    failed_states = {"failed", "score_failed", "score_missing", "interrupted"}
+    return 0 if not (failed_states & set(summary["by_condition_status"])) else 1
 
 
 if __name__ == "__main__":

@@ -167,8 +167,29 @@ ensure_tdc_private_labels() {
   local dest="$DATA_DIR/tdc_admet_tox"
   local cache="$dest/.cache"
   local raw="$cache/raw"
+  local zip="$cache/admet_group.zip"
   local private="$dest/private/test_labels.csv"
+  local archive_args=()
+  if [[ -f "$zip" ]]; then
+    archive_args=(--archive "$zip")
+  else
+    warn "admet_group.zip is absent; labels will be rebuilt from the extracted archive without a zip SHA check."
+    echo "  需要文件: $zip"
+    echo "  用途: 校验 private/test_labels.csv 与冻结归档一致"
+  fi
   if [[ -f "$private" ]]; then
+    if [[ -d "$raw/admet_group" ]]; then
+      python3 "$ROOT/scoring/prepare_tdc_admet_tox_from_archive.py" \
+        --raw-root "$raw/admet_group" --output-root "$dest" --split-file "$ROOT/splits/tdc_admet_tox_split.canonical.json" \
+        --labels-only --verify-only "${archive_args[@]}"
+      return 0
+    fi
+    python3 "$ROOT/scoring/verify_tdc_label_table.py" \
+      --public-test "$dest/public/test.csv" --labels "$private" >/dev/null
+    warn "private/test_labels.csv exists but the raw archive is absent; key parity passed, provenance was not recomputed."
+    echo "  需要文件: $zip"
+    echo "  预期路径: $raw/admet_group/{ames,herg,dili}/{train_val.csv,test.csv}"
+    echo "  用途: 重算并校验 private/test_labels.csv 与冻结归档一致"
     return 0
   fi
   if [[ ! -d "$raw/admet_group" ]]; then
@@ -180,7 +201,7 @@ ensure_tdc_private_labels() {
     return 1
   fi
   python3 "$ROOT/scoring/prepare_tdc_admet_tox_from_archive.py" \
-    --raw-root "$raw/admet_group" --output-root "$dest" --labels-only
+    --raw-root "$raw/admet_group" --output-root "$dest" --labels-only "${archive_args[@]}"
 }
 
 download_tdc_admet_tox() {
@@ -230,7 +251,8 @@ download_tdc_admet_tox() {
 
   python3 "$ROOT/scoring/prepare_tdc_admet_tox_from_archive.py" \
     --raw-root "$raw/admet_group" \
-    --output-root "$dest"
+    --output-root "$dest" \
+    --archive "$zip"
 
   ok "已生成 $dest/public/{train,validation,test}.csv 与 $dest/private/test_labels.csv"
   echo "  export TDC_ADMET_TOX_DATASET_ROOT=$dest/public"

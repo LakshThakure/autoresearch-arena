@@ -68,6 +68,24 @@ Host-produced output, created only after the framework has exited:
 
 The framework must not create, estimate, backfill, or modify `score.json`. A valid evaluation runs the artifact validator once at the `framework` stage, invokes the host scorer, and then runs the validator at the `final` stage.
 
+## Common trace fields
+
+In addition to the budget and experiment records, `experiment_trace.json` must
+contain the fields shared by all five tasks:
+
+- `framework_native_execution: true`
+- `consumed_topic_input: true`
+- `workspace_trace_root`
+- `experiments` and `selected_experiment_id`
+- `final_prediction_file: "predictions.csv"` (the selected prediction artifact)
+- `framework_internal_model` equal to the injected `OPENAI_MODEL`
+- `framework_internal_api_base_url` equal to the injected base URL
+- `resource_budget` copied from [The resource_budget Record](#the-resource_budget-record)
+
+The runner rejects a TDC trace whose declared final file does not match the
+`predictions.csv` it scores. It does not invent these fields on the framework's
+behalf.
+
 ## Test-Label Isolation
 
 - Public inputs and hidden labels must live under separate physical roots.

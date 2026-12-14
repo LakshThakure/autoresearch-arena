@@ -164,6 +164,7 @@ tests/test_public_topic_packages.py
 tests/test_release_safety.py
 tests/test_release_bundle.py
 tests/test_render_leaderboard.py
+tests/test_review_fixes.py
 tests/test_runner_smoke.py
 tests/test_run_matrix.py
 tests/test_scoring_contracts.py

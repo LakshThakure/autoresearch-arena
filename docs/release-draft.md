@@ -9,9 +9,8 @@ owner's authorization.
 The legacy `v0.2.3` package predates `scripts/arena.py` and `adapters/`. A reader
 who downloads that archive cannot run the five-task runner, the 35-route
 catalogue, or the 140-condition matrix described in the current documentation.
-This candidate is built from the current `main`-line commit and contains the
-public runner, adapters, contracts, scoring code, Judge prompts, and bilingual
-documentation.
+This candidate is built from the `fix/arena-community-repro` candidate branch
+commit recorded in `dist/release-manifest.json`; it is not merged or published.
 
 ## Candidate contents
 

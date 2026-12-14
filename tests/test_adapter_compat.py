@@ -115,6 +115,17 @@ class SchemaTests(unittest.TestCase):
             with self.assertRaisesRegex(arena.ArenaError, "native_docs"):
                 arena.load_adapter(directory, builtin=True)
 
+    def test_builtin_loader_rejects_missing_entry_file(self):
+        arena = load_arena()
+        with tempfile.TemporaryDirectory() as tmp:
+            payload = json.loads((BUILTIN_DIRS[0] / "adapter.json").read_text())
+            directory = Path(tmp) / payload["id"]
+            directory.mkdir()
+            (directory / "adapter.json").write_text(json.dumps(payload), encoding="utf-8")
+            (directory / "Dockerfile").write_text("", encoding="utf-8")
+            with self.assertRaisesRegex(arena.ArenaError, "entry file"):
+                arena.load_adapter(directory, builtin=True)
+
 
 class PreflightTests(unittest.TestCase):
     @classmethod

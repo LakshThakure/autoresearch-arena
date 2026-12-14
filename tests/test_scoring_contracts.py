@@ -180,6 +180,17 @@ class TDCLabelsTests(unittest.TestCase):
         self.assertTrue(private.is_file())
         self.assertEqual(result["n_rows"], 6)
 
+    def test_tampered_private_label_table_is_rejected(self):
+        tdc_prepare.materialize_archive(self.raw, self.output, self.split)
+        private = self.output / "private" / "test_labels.csv"
+        private.write_text(
+            "sample_id,endpoint,label\nAMES_test_000000,AMES,0\n"
+            "HERG_test_000000,hERG,1\nDILI_test_000000,DILI,1\n",
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(SystemExit, "does not match"):
+            tdc_prepare.ensure_private_labels(self.raw, self.output, self.split)
+
     def test_private_labels_match_public_test_keys(self):
         tdc_prepare.materialize_archive(self.raw, self.output, self.split)
         public = self.output / "public"

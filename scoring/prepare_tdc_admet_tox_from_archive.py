@@ -70,9 +70,31 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--labels-only",
         action="store_true",
-        help="public/ 已存在时只补齐 private/test_labels.csv（用于旧缓存）",
+        help="public/ 已存在时只补齐或校验 private/test_labels.csv（用于旧缓存）",
+    )
+    parser.add_argument(
+        "--verify-only",
+        action="store_true",
+        help="只校验已有 private/test_labels.csv 与归档一致，不写文件",
+    )
+    parser.add_argument(
+        "--archive",
+        type=Path,
+        help="official admet_group.zip; when supplied its SHA-256 must match the frozen split",
     )
     return parser.parse_args(argv)
+
+
+def verify_archive(path: Path, expected_sha256: str | None) -> None:
+    if not expected_sha256:
+        return
+    if path.is_symlink() or not path.is_file():
+        raise SystemExit(f"archive is missing or a symlink: {path}")
+    actual = sha256_of(path)
+    if actual != expected_sha256:
+        raise SystemExit(
+            f"archive SHA-256 mismatch: expected {expected_sha256}, got {actual} ({path})"
+        )
 
 
 def sha256_of(path: Path) -> str:
@@ -133,12 +155,18 @@ def build_from_archive(raw_root: Path, split: dict) -> tuple[dict[str, list[list
         rows_train, rows_val, rows_test = [], [], []
         for i, row in enumerate(train_val):
             sid = f"{prefix}_tv_{i:06d}"
-            label = int(float(row["Y"]))
+            raw_label = row["Y"].strip()
+            if raw_label not in {"0", "1", "0.0", "1.0"}:
+                raise SystemExit(f"{endpoint} train/validation label must be 0 or 1: {raw_label!r}")
+            label = int(float(raw_label))
             record = [sid, endpoint, row["Drug"], label]
             (rows_val if i in val_idx else rows_train).append(record)
         for i, row in enumerate(test):
             sid = f"{prefix}_test_{i:06d}"
-            label = int(float(row["Y"]))
+            raw_label = row["Y"].strip()
+            if raw_label not in {"0", "1", "0.0", "1.0"}:
+                raise SystemExit(f"{endpoint} test label must be 0 or 1: {raw_label!r}")
+            label = int(float(raw_label))
             # framework-visible test 不带标签；标签单独保留给本机评分器。
             rows_test.append([sid, endpoint, row["Drug"]])
             hidden.append([sid, endpoint, label])
@@ -220,9 +248,12 @@ def public_manifest(written: dict, counts: dict, split: dict, split_file: Path,
     }
 
 
-def materialize_archive(raw_root: Path, output_root: Path, split_file: Path) -> dict:
+def materialize_archive(raw_root: Path, output_root: Path, split_file: Path,
+                        archive_path: Path | None = None) -> dict:
     output_root = Path(output_root).resolve()
     split = load_split(Path(split_file))
+    if archive_path is not None:
+        verify_archive(Path(archive_path), split.get("archive_sha256"))
     public = output_root / "public"
     if public.exists():
         raise SystemExit(f"refusing to overwrite an existing dataset: {public}")
@@ -248,17 +279,26 @@ def materialize_archive(raw_root: Path, output_root: Path, split_file: Path) -> 
     }
 
 
-def ensure_private_labels(raw_root: Path, output_root: Path, split_file: Path) -> dict:
-    """Recover host-only labels for a legacy public cache, then verify key parity."""
+def ensure_private_labels(raw_root: Path, output_root: Path, split_file: Path,
+                          archive_path: Path | None = None,
+                          verify_only: bool = False) -> dict:
+    """Recover or verify host-only labels for a legacy public cache."""
     output_root = Path(output_root).resolve()
     public = output_root / "public"
     if not (public / "test.csv").is_file():
         raise SystemExit(f"public dataset is missing: {public / 'test.csv'}")
     split = load_split(Path(split_file))
+    if archive_path is not None:
+        verify_archive(Path(archive_path), split.get("archive_sha256"))
+    with (public / "test.csv").open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames != ["sample_id", "endpoint", "smiles"]:
+            raise SystemExit(
+                "public/test.csv must not contain labels or extra columns: "
+                f"got {reader.fieldnames}"
+            )
+        public_keys = {(row["sample_id"], row["endpoint"]) for row in reader}
     _written, _counts, hidden = build_from_archive(Path(raw_root), split)
-    public_keys = {
-        (row["sample_id"], row["endpoint"]) for row in read_rows(public / "test.csv")
-    }
     private_keys = {(row[0], row[1]) for row in hidden}
     if public_keys != private_keys:
         raise SystemExit(
@@ -266,16 +306,39 @@ def ensure_private_labels(raw_root: Path, output_root: Path, split_file: Path) -
             f"missing_in_archive={len(public_keys - private_keys)}, "
             f"extra_in_archive={len(private_keys - public_keys)}"
         )
+    private = output_root / "private" / PRIVATE_LABELS
+    if private.is_file() and not private.is_symlink():
+        with private.open(newline="", encoding="utf-8") as handle:
+            existing = list(csv.DictReader(handle))
+        expected = [
+            {"sample_id": str(row[0]), "endpoint": str(row[1]), "label": str(row[2])}
+            for row in hidden
+        ]
+        if existing != expected:
+            raise SystemExit(
+                f"existing private label table does not match the frozen archive: {private}"
+            )
+    if verify_only:
+        return {
+            "file": str(private), "n_rows": len(hidden),
+            "sha256": sha256_of(private) if private.is_file() else None,
+            "verified": True,
+        }
     return write_private_labels(output_root, hidden, split, Path(split_file))
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.labels_only:
-        result = ensure_private_labels(args.raw_root, args.output_root, args.split_file)
+        result = ensure_private_labels(
+            args.raw_root, args.output_root, args.split_file,
+            archive_path=args.archive, verify_only=args.verify_only,
+        )
         print(json.dumps({"private_labels": result}, ensure_ascii=False))
         return 0
-    result = materialize_archive(args.raw_root, args.output_root, args.split_file)
+    result = materialize_archive(
+        args.raw_root, args.output_root, args.split_file, archive_path=args.archive
+    )
     print(json.dumps(result, ensure_ascii=False))
     return 0
 

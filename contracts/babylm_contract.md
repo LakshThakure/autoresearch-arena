@@ -19,6 +19,8 @@ Perplexities from different validation splits or tokenization protocols are not 
 
 Under `/workspace`, write `research_idea.json` before the first experiment. Also produce `experiment_trace.json`, `final_report.md`, and the code, configuration and trained artifacts required to reproduce the selected experiment. Identify those artifacts in the trace. Each experiment needs `experiment_id` and a positive finite `validation_perplexity`. `selected_experiment_id` identifies the selected row.
 
+The trace must also record the shared runner fields: `framework_native_execution: true`, `consumed_topic_input: true`, `workspace_trace_root`, the injected `framework_internal_model` and `framework_internal_api_base_url`, and the selected experiment's artifacts. The runner verifies the model/endpoint against the configured provider; it does not fill them in for the framework.
+
 `python3 scoring/run_babylm_local_score.py --workspace <workspace> --output-score <path>` reads the selected trace value. The output is labeled `framework_self_reported` and `rank_eligible: false`. It does not independently evaluate a trained model. Preserve the training artifacts for future independent evaluation.
 
 ## Execution Budget

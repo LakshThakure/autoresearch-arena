@@ -44,12 +44,37 @@ had one root cause (a missing `import os`).
 
 | module | delivered | primary tests |
 |---|---|---|
-| A — runner, contracts, records | `run_manifest.json` per attempt; stable condition id + fresh attempt id; artifact/dataset hashes; separate execution/scoring/trajectory/review states; PsyDefDetect JSONL/CSV selection with ambiguity failure; selected-experiment and prediction-file binding; ARC official score reads the `scoring` partition; TDC host score reads `private/test_labels.csv`; preflight before setup; optional `--judge` that cannot delete a task score; TDC container limits 4 vCPU / 16 GiB | `tests/test_arena_contracts.py` (18) |
-| B — adapters and preflight | schema defines `upstream_url`, `upstream_commit`, `license_spdx`, `native_docs` and route shapes; `--all-repo` validates the seven real manifests; built-in loader requires provenance and entry files; shared `scripts/preflight.py` classifies missing credentials, unmapped historical labels, non-x86_64 ARIS, Docker/image/GPU state and output-subdirectory risk | `tests/test_adapter_compat.py` (13) |
-| C — data and scoring | strict PsyDefDetect id/duplicate/extra/range checks and identical CSV/JSONL macro-F1; TDC private label table generation, legacy-cache recovery and label/public key verification; ARC partition metadata/fingerprint checks; MountainCar five-checkpoint inventory with hashes; BabyLM remains `framework_self_reported` / `rank_eligible=false` | `tests/test_scoring_contracts.py` (14) |
+| A — runner, contracts, records | `run_manifest.json` per attempt; stable condition id + fresh attempt id; artifact/dataset hashes; separate execution/scoring/trajectory/review states; PsyDefDetect JSONL/CSV selection with ambiguity failure; selected-experiment and prediction-file binding; ARC official score reads the `scoring` partition; TDC host score reads `private/test_labels.csv`; preflight before setup; optional `--judge` that cannot delete a task score; TDC container limits 4 vCPU / 16 GiB | `tests/test_arena_contracts.py` (21) |
+| B — adapters and preflight | schema defines `upstream_url`, `upstream_commit`, `license_spdx`, `native_docs` and route shapes; `--all-repo` validates the seven real manifests; built-in loader requires provenance and entry files; shared `scripts/preflight.py` classifies missing credentials, unmapped historical labels, non-x86_64 ARIS, Docker/image/GPU state and output-subdirectory risk | `tests/test_adapter_compat.py` (14) |
+| C — data and scoring | strict PsyDefDetect id/duplicate/extra/range checks and identical CSV/JSONL macro-F1; TDC private label table generation, legacy-cache recovery and label/public key verification; ARC partition metadata/fingerprint checks; MountainCar five-checkpoint inventory with hashes; BabyLM remains `framework_self_reported` / `rank_eligible=false` | `tests/test_scoring_contracts.py` (15) |
 | D — trajectory, judge, evidence | `import os` restored; structured identity from manifest → batch summary → explicit legacy pattern; score evidence from manifest/local_metrics/legacy layouts; cross-attempt pairing rejected; review written to `process_review.json` with input hashes and prompt versions; six paper dimensions, CC separate; unanchored tasks keep raw values with null b0/bT and a reason | `tests/test_judge_contracts.py` (16) |
 | E — 140-condition matrix | `scripts/run_matrix.py` enumerates 140 stable conditions from the frozen leaderboard, maps display names to adapter ids, supports offline dry-run/preflight, selection, limits, atomic state, resume, retry-failed, new attempt directories, stale-running detection, JSON/CSV export; blocked conditions never call the framework | `tests/test_run_matrix.py` (10) |
 | F — integration, docs, CI, release | bilingual version warning against the legacy `v0.2.3` package; CI runs the new tests/manifest loop/judge help/matrix checks; deterministic candidate bundle builder with extraction verification; historical evidence inventory; compatibility matrix; release draft | `tests/test_release_bundle.py` (1) + existing suites |
+
+## Independent review fix pass
+
+A fresh-context reviewer audited `e25bb6e1..c780910` and returned two Critical
+and eleven Important findings. All were fixed in one pass, each with a
+regression test in `tests/test_review_fixes.py` (26 tests):
+
+| finding | fix |
+|---|---|
+| matrix preflight rejected mapped per-condition models because it compared the environment model | preflight now receives a per-condition provider with `OPENAI_MODEL=actual_model`; real-preflight regression test |
+| TDC's contract used `final_prediction_file` while the runner required `prediction_artifact` | runner accepts either; TDC/MountainCar/BabyLM contracts document the shared trace fields; TDC contract-compliant trace test |
+| matrix records lost the runner attempt id, numeric score and actual model | arena emits them; matrix preserves `runner_attempt_id`, `score`, `model_actual`; matrix passes `ARENA_ATTEMPT_ID`/`ARENA_CONDITION_ID` |
+| resume trusted a fingerprint without data/image/endpoint/code/budget or on-disk artifacts | fingerprint covers runtime provenance; resumption verifies artifact hashes and adopts genuinely completed manifests |
+| `--retry-failed` also ran pending conditions and bypassed the attempt cap | retry mode selects only failed states; `max_attempts` always applies |
+| `--data-dir`/`--judge`/`.env` were parsed but not wired | forwarded to the arena command; `.env` is the default; the unused `--resume` flag was removed |
+| Judge ignored the manifest's `path`, state and split, and could surface a leftover or framework-authored score | one score-evidence contract; `score_failed`/`not_run` return no score; validation-only stays non-eligible; formal split/source required |
+| trajectory metrics never read `local_metrics.json` and could compare validation scores | reads the manifest/local metrics; rejects validation and self-reported scores |
+| hybrid Judge spent calls before checking attempt pairing or duplicate output | both checks run before any model/container call; mismatches write a rejected review |
+| TDC stage validator was not wired and score path differed | framework validation runs before host scoring; host score is copied to `workspace/score.json`; final validation runs after |
+| a zero-exit scorer with no numeric output was called a formal success | missing/unparseable output now yields `score_failed` with a reason |
+| tar.gz was not deterministic and only the ZIP was extracted in verification | gzip mtime is zero; both archives are extracted and verified |
+| TDC private labels were asserted, not verified against the archive | archive SHA, binary labels, public-test header and existing-table equality are checked; setup verifies legacy caches |
+
+The reviewer's Minor items are listed in the final response as deferred; none
+was silently dropped.
 
 Shared files: `docs/run-record.md` (record schema), `scripts/allowlist.txt`,
 `scripts/check-release.sh` (public scripts added to the existing scan scope; no
@@ -64,21 +89,22 @@ Docker daemon, dataset download, model API, or GPU was used.
 |---|---|
 | `python3 Arena_Handoff/offline_check.py <repo>` | **25/25 pass** (baseline 16/25) |
 | `python3 tests/test_arena.py` | 6 pass |
-| `python3 tests/test_arena_contracts.py` | 18 pass |
-| `python3 tests/test_adapter_compat.py` | 13 pass |
+| `python3 tests/test_arena_contracts.py` | 21 pass |
+| `python3 tests/test_adapter_compat.py` | 14 pass |
 | `python3 tests/test_builtin_adapters.py` | 3 pass |
 | `python3 tests/test_judge_contracts.py` | 16 pass |
 | `python3 tests/test_native_marker.py` | 4 pass |
 | `python3 tests/test_public_topic_packages.py` | 8 pass |
 | `python3 tests/test_release_bundle.py` | 1 pass |
+| `python3 tests/test_review_fixes.py` | 26 pass |
 | `python3 tests/test_release_safety.py` | 9 pass |
 | `python3 tests/test_render_leaderboard.py` | 5 pass |
 | `python3 tests/test_run_matrix.py` | 10 pass |
 | `python3 tests/test_runner_smoke.py` | 2 pass |
-| `python3 tests/test_scoring_contracts.py` | 14 pass |
+| `python3 tests/test_scoring_contracts.py` | 15 pass |
 | `python3 tests/test_validate_golden.py` | 4 pass |
 | `python3 tests/test_validate_schemas.py` | 8 pass |
-| **total** | **121 pass, 0 fail** |
+| **total** | **152 pass, 0 fail** |
 
 Acceptance commands:
 

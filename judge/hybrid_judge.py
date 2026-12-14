@@ -302,7 +302,7 @@ def run_agent(sandbox: pathlib.Path, prompt: str, agent_config: pathlib.Path,
     return parse_agent_output(proc.stdout, AGENT_DIMS)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Hybrid judge: single call + container agent")
     ap.add_argument("--run", required=True, help="run directory")
     ap.add_argument("--agent-config", help="opencode.json for the agent provider")
@@ -316,7 +316,7 @@ def main() -> int:
     ap.add_argument("--timeout", type=int, default=2400, help="per-agent-run timeout, seconds")
     ap.add_argument("--dry-run", action="store_true",
                     help="build the sandbox and prompts, print what would run, do nothing else")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     run_dir = pathlib.Path(args.run).resolve()
     if not run_dir.is_dir():
@@ -329,6 +329,40 @@ def main() -> int:
         print("--agent-config is required for the agent dimensions "
               f"({', '.join(agent_dims)})", file=sys.stderr)
         return 2
+
+    output_path = pathlib.Path(args.output) if args.output else run_dir / "process_review.json"
+    if output_path.exists() and not args.overwrite:
+        print(f"refusing to overwrite an existing review: {output_path}; pass --overwrite",
+              file=sys.stderr)
+        return 2
+    identity = orch.resolve_run_identity(run_dir)
+    evidence = orch.load_score_evidence(run_dir)
+    attempt = {
+        "attempt_id": identity.get("attempt_id") or evidence.get("manifest_attempt_id"),
+        "condition_id": identity.get("condition_id"),
+        "topic": identity.get("topic"),
+        "framework": identity.get("framework"),
+        "model": identity.get("model"),
+        "identity_source": identity.get("identity_source"),
+        "identity_reason": identity.get("identity_reason"),
+    }
+    if not evidence.get("same_attempt", False):
+        orch._write_review(output_path, {
+            "schema_version": orch.JUDGE_VERSION,
+            "status": "rejected",
+            "error": "attempt_mismatch",
+            "error_detail": "the task score belongs to a different attempt; pairing is refused",
+            "run_dir": run_dir.name,
+            "framework": identity.get("framework"),
+            "topic": identity.get("topic"),
+            "model": identity.get("model"),
+            "attempt": attempt,
+            "scoring_evidence": evidence,
+            "dimensions": {},
+            "additional_dimensions": {},
+        })
+        print(f"\n写入 {output_path} (rejected: attempt_mismatch)")
+        return 0
 
     workdir = pathlib.Path(tempfile.mkdtemp(prefix="hybrid-judge-"))
     sandbox = workdir / "sandbox"
@@ -379,13 +413,6 @@ def main() -> int:
             scores[dim] = agent_scores[dim]
             print(f"  [agent] {dim}: {agent_scores[dim].get('score', 'ERR')}")
 
-    output_path = pathlib.Path(args.output) if args.output else run_dir / "process_review.json"
-    if output_path.exists() and not args.overwrite:
-        print(f"refusing to overwrite an existing review: {output_path}; pass --overwrite",
-              file=sys.stderr)
-        return 2
-    identity = orch.resolve_run_identity(run_dir)
-    evidence = orch.load_score_evidence(run_dir)
     review = {
         "schema_version": orch.JUDGE_VERSION,
         "status": "completed",
@@ -393,15 +420,7 @@ def main() -> int:
         "framework": identity.get("framework"),
         "topic": identity.get("topic"),
         "model": identity.get("model"),
-        "attempt": {
-            "attempt_id": identity.get("attempt_id") or evidence.get("manifest_attempt_id"),
-            "condition_id": identity.get("condition_id"),
-            "topic": identity.get("topic"),
-            "framework": identity.get("framework"),
-            "model": identity.get("model"),
-            "identity_source": identity.get("identity_source"),
-            "identity_reason": identity.get("identity_reason"),
-        },
+        "attempt": attempt,
         "scoring_evidence": evidence,
         "inputs": {
             "artifact_hashes": orch._artifact_hashes(artifacts),

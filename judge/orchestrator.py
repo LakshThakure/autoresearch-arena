@@ -273,18 +273,94 @@ def load_score_evidence(run_dir: str | Path) -> dict:
         isinstance(manifest_attempt, str) and isinstance(score_attempt, str)
         and manifest_attempt != score_attempt
     )
+    state = scoring.get("state") if isinstance(scoring.get("state"), str) else None
+    declared = scoring.get("score_path") or scoring.get("path")
 
-    candidates: list[Path] = []
-    declared = scoring.get("score_path")
-    if isinstance(declared, str) and declared:
-        declared_path = Path(declared)
-        candidates.append(declared_path if declared_path.is_absolute() else run_dir / declared_path)
-    candidates.extend([
-        run_dir / "local_metrics.json",
-        run_dir / "workspace" / "score.json",
-        run_dir / "score.json",
-    ])
-    for path in candidates:
+    def resolved(path_value: object) -> Path | None:
+        if not isinstance(path_value, str) or not path_value:
+            return None
+        path = Path(path_value)
+        return path if path.is_absolute() else run_dir / path
+
+    def result(path: Path | None, payload: dict | None, value: float | None,
+               reason: str | None = None) -> dict:
+        source = scoring.get("score_source") or (payload or {}).get("score_source")
+        split = scoring.get("split") or (payload or {}).get("split") or (payload or {}).get("scope")
+        rank_flag = scoring.get("rank_eligible")
+        if not isinstance(rank_flag, bool):
+            rank_flag = (payload or {}).get("rank_eligible")
+        formal_split = split in {"test", "eval", "scoring", "local_reproduction"}
+        if isinstance(rank_flag, bool):
+            rank = rank_flag
+        else:
+            rank = (
+                formal_split
+                and source != "framework_self_reported"
+                and identity.get("topic") != "babylm"
+            )
+        if state == "validation_only" or split in {"validation", "visible-validation"}:
+            rank = False
+        if source == "framework_self_reported":
+            rank = False
+        if not formal_split and not isinstance(rank_flag, bool):
+            rank = False
+        if not same_attempt:
+            rank = False
+        return {
+            "present": value is not None,
+            "path": str(path) if path is not None else None,
+            "score_path": str(path) if path is not None else None,
+            "sha256": sha256_file(path) if path is not None else None,
+            "value": value,
+            "score_source": source,
+            "split": split,
+            "state": state,
+            "rank_eligible": bool(rank),
+            "attempt_id": score_attempt if isinstance(score_attempt, str) else (payload or {}).get("attempt_id"),
+            "manifest_attempt_id": manifest_attempt if isinstance(manifest_attempt, str) else None,
+            "same_attempt": same_attempt,
+            "reason": reason or (None if same_attempt else
+                                 "score attempt_id differs from run manifest attempt_id"),
+        }
+
+    missing = {
+        "present": False, "path": None, "score_path": None, "sha256": None,
+        "value": None, "score_source": None, "split": None, "state": state,
+        "rank_eligible": False,
+        "attempt_id": score_attempt if isinstance(score_attempt, str) else None,
+        "manifest_attempt_id": manifest_attempt if isinstance(manifest_attempt, str) else None,
+        "same_attempt": same_attempt,
+    }
+
+    if state in {"score_failed", "not_run"}:
+        return {**missing, "reason": f"manifest declares scoring.state={state!r}"}
+    if state == "validation_only":
+        path = resolved(declared)
+        if path is None or path.is_symlink() or not path.is_file():
+            return {**missing, "reason": "validation metrics declared by the manifest are missing"}
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            payload = {}
+        return result(path, payload if isinstance(payload, dict) else {},
+                      _score_value(payload, identity.get("topic")) if isinstance(payload, dict) else None,
+                      "validation-only result is not a formal task score")
+
+    if scoring:
+        path = resolved(declared)
+        if path is None or path.is_symlink() or not path.is_file():
+            return {**missing, "reason": "the score artifact declared by the run manifest is missing"}
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {**missing, "reason": f"the declared score artifact is unreadable: {path}"}
+        if not isinstance(payload, dict):
+            return {**missing, "reason": f"the declared score artifact is not an object: {path}"}
+        return result(path, payload, _score_value(payload, identity.get("topic")))
+
+    # Legacy layouts: no manifest scoring declaration exists.
+    for path in (run_dir / "local_metrics.json", run_dir / "workspace" / "score.json",
+                 run_dir / "score.json"):
         if path.is_symlink() or not path.is_file():
             continue
         try:
@@ -294,41 +370,17 @@ def load_score_evidence(run_dir: str | Path) -> dict:
         if not isinstance(payload, dict):
             continue
         value = _score_value(payload, identity.get("topic"))
-        source = scoring.get("score_source") or payload.get("score_source")
-        split = scoring.get("split") or payload.get("split") or payload.get("scope")
-        rank_eligible = scoring.get("rank_eligible")
-        if not isinstance(rank_eligible, bool):
-            rank_eligible = payload.get("rank_eligible")
-        if not isinstance(rank_eligible, bool):
-            rank_eligible = source != "framework_self_reported" and identity.get("topic") != "babylm"
         if value is None:
             continue
-        return {
-            "present": True,
-            "path": str(path),
-            "sha256": sha256_file(path),
-            "value": value,
-            "score_source": source,
-            "split": split,
-            "rank_eligible": bool(rank_eligible),
-            "attempt_id": score_attempt if isinstance(score_attempt, str) else payload.get("attempt_id"),
-            "manifest_attempt_id": manifest_attempt if isinstance(manifest_attempt, str) else None,
-            "same_attempt": same_attempt,
-            "reason": None if same_attempt else "score attempt_id differs from run manifest attempt_id",
-        }
-    return {
-        "present": False,
-        "path": None,
-        "sha256": None,
-        "value": None,
-        "score_source": None,
-        "split": None,
-        "rank_eligible": False,
-        "attempt_id": score_attempt if isinstance(score_attempt, str) else None,
-        "manifest_attempt_id": manifest_attempt if isinstance(manifest_attempt, str) else None,
-        "same_attempt": same_attempt,
-        "reason": "no score artifact declared by the run manifest or found in legacy layouts",
-    }
+        source = payload.get("score_source")
+        if path.name == "score.json" and source not in {
+            "host_hidden_test_labels", "host_scorer", "official_adapter_whest_run",
+            "official_evaluate_py", "local_official_eval",
+        }:
+            return result(path, payload, value,
+                          "legacy score.json has no host-scorer provenance")
+        return result(path, payload, value)
+    return {**missing, "reason": "no score artifact declared by the run manifest or found in legacy layouts"}
 
 
 def _artifact_hashes(artifacts: dict) -> dict:
