@@ -30,6 +30,34 @@ def require_local(path: Path, *, directory: bool = False) -> None:
         raise ValueError(f"required {'directory' if directory else 'file'} missing: {path}")
 
 
+def checkpoint_inventory(workspace: Path) -> list[dict[str, object]]:
+    """Return the five checkpoint names and hashes used by the evaluator.
+
+    The upstream evaluator expects one config-N.pkl per seed. We keep the
+    historical ``config*.pkl`` naming, but require exactly five distinct
+    regular files so a missing/renamed seed cannot silently change the score.
+    """
+    checkpoint_root = workspace / "checkpoints"
+    if checkpoint_root.is_symlink() or not checkpoint_root.is_dir():
+        raise ValueError(f"checkpoint directory missing: {checkpoint_root}")
+    checkpoints = sorted(checkpoint_root.glob("*.pkl"))
+    if len(checkpoints) != 5 or not all(path.name.startswith("config") for path in checkpoints):
+        raise ValueError("expected exactly five checkpoints named config*.pkl")
+    inventory: list[dict[str, object]] = []
+    for path in checkpoints:
+        require_local(path)
+        inventory.append(
+            {
+                "name": path.name,
+                "sha256": sha256_file(path),
+                "bytes": path.stat().st_size,
+            }
+        )
+    if len({item["name"] for item in inventory}) != 5:
+        raise ValueError("the five checkpoint names must be distinct")
+    return inventory
+
+
 def stage_payload(workspace: Path, staging: Path) -> None:
     require_local(workspace, directory=True)
     config = workspace / "config.yaml"
@@ -38,11 +66,7 @@ def stage_payload(workspace: Path, staging: Path) -> None:
     require_local(config)
     require_local(source, directory=True)
     require_local(checkpoint_root, directory=True)
-    checkpoints = sorted(checkpoint_root.glob("*.pkl"))
-    if len(checkpoints) != 5 or not all(path.name.startswith("config") for path in checkpoints):
-        raise ValueError("expected exactly five checkpoints named config*.pkl")
-    for path in checkpoints:
-        require_local(path)
+    checkpoints = [checkpoint_root / str(item["name"]) for item in checkpoint_inventory(workspace)]
     for path in source.rglob("*"):
         require_local(path, directory=path.is_dir())
     shutil.copyfile(config, staging / config.name)
@@ -97,6 +121,7 @@ def evaluator_image() -> str:
 def score_run(workspace: Path, dataset_root: Path) -> dict:
     evaluator = dataset_root / MOUNTAINCAR_EVALUATOR
     require_local(evaluator)
+    inventory = checkpoint_inventory(workspace)
     digest = MOUNTAINCAR_FILES[MOUNTAINCAR_EVALUATOR]
     if sha256_file(evaluator) != digest:
         raise ValueError("upstream evaluator failed SHA-256 verification")
@@ -127,7 +152,8 @@ def score_run(workspace: Path, dataset_root: Path) -> dict:
     return {
         "task_id": "mountaincar_continuous", "metric": "Reward Mean", "score": mean, "reward_std": stdev,
         "score_source": "official_evaluate_py", "evaluator_revision": MOUNTAINCAR_REVISION,
-        "evaluator_sha256": digest, "checkpoint_count": 5, "scope": "local_reproduction",
+        "evaluator_sha256": digest, "checkpoint_count": 5,
+        "checkpoint_inventory": inventory, "scope": "local_reproduction",
     }
 
 

@@ -160,6 +160,29 @@ TDC_ARCHIVE_MD5="e3e4dda2f7f62268448fc813ceefccd5"
 TDC_ARCHIVE_SHA256="bd0005246cb6f1672333c28ad202112a8bf071ab65d847848715030308faf1f1"
 TDC_ARCHIVE_BYTES=1472501
 TDC_DATAVERSE_FILE_ID=4426004
+
+# Recover the host-only label table for a legacy public/ cache. The original
+# archive must still be on disk; labels are never copied from public/test.csv.
+ensure_tdc_private_labels() {
+  local dest="$DATA_DIR/tdc_admet_tox"
+  local cache="$dest/.cache"
+  local raw="$cache/raw"
+  local private="$dest/private/test_labels.csv"
+  if [[ -f "$private" ]]; then
+    return 0
+  fi
+  if [[ ! -d "$raw/admet_group" ]]; then
+    error "TDC public cache exists but private/test_labels.csv is missing and the raw archive is not extracted."
+    echo "  需要文件: $cache/admet_group.zip"
+    echo "  预期路径: $raw/admet_group/{ames,herg,dili}/{train_val.csv,test.csv}"
+    echo "  用途: 生成主机私有 test_labels.csv（不得放入 public/）"
+    echo "  重新执行: bash scripts/setup_datasets.sh --dataset tdc_admet_tox"
+    return 1
+  fi
+  python3 "$ROOT/scoring/prepare_tdc_admet_tox_from_archive.py" \
+    --raw-root "$raw/admet_group" --output-root "$dest" --labels-only
+}
+
 download_tdc_admet_tox() {
   header "TDC-ADMET-Tox Dataset"
   local dest="$DATA_DIR/tdc_admet_tox"
@@ -167,8 +190,10 @@ download_tdc_admet_tox() {
   local zip="$cache/admet_group.zip"
   if [[ -d "$dest/public" ]]; then
     python3 "$ROOT/scoring/prepare_public_topic_data.py" --check-cache tdc_admet_tox --root "$dest/public"
-    ok "Using the verified TDC-ADMET-Tox public dataset"
+    ensure_tdc_private_labels || return 1
+    ok "Using the verified TDC-ADMET-Tox public dataset and host-only labels"
     echo "  export TDC_ADMET_TOX_DATASET_ROOT=$dest/public"
+    echo "  export TDC_ADMET_TOX_HIDDEN_LABELS_ROOT=$dest/private"
     return 0
   fi
   mkdir -p "$cache"
@@ -207,10 +232,12 @@ download_tdc_admet_tox() {
     --raw-root "$raw/admet_group" \
     --output-root "$dest"
 
-  ok "已生成 $dest/public/{train,validation,test}.csv"
+  ok "已生成 $dest/public/{train,validation,test}.csv 与 $dest/private/test_labels.csv"
   echo "  export TDC_ADMET_TOX_DATASET_ROOT=$dest/public"
+  echo "  export TDC_ADMET_TOX_HIDDEN_LABELS_ROOT=$dest/private"
   echo ""
-  echo "  注：public/test.csv 不含标签；原始测试标签保留在主机缓存，不会挂载到框架容器。"
+  echo "  注：public/test.csv 不含标签；原始测试标签只写入 private/test_labels.csv，"
+  echo "      该目录不会挂载到框架容器。"
   echo ""
 }
 
@@ -243,5 +270,6 @@ echo "Don't forget to set the corresponding environment variables:"
 echo "  export ARC_WBE_2026_DATASET_ROOT=$DATA_DIR/arc_white_box_estimation_2026"
 echo "  export PSYDEFDETECT_DATASET_ROOT=$DATA_DIR/psydefdetect"
 echo "  export TDC_ADMET_TOX_DATASET_ROOT=$DATA_DIR/tdc_admet_tox/public"
+echo "  export TDC_ADMET_TOX_HIDDEN_LABELS_ROOT=$DATA_DIR/tdc_admet_tox/private"
 echo "  export BABYLM_DATASET_ROOT=$DATA_DIR/babylm"
 echo "  export MOUNTAINCAR_CONTINUOUS_DATASET_ROOT=$DATA_DIR/mountaincar_continuous"

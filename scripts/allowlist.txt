@@ -99,6 +99,7 @@ scoring/run_tdc_admet_tox_host_score.py
 scoring/run_tdc_admet_tox_reference_baseline.py
 scoring/run_tdc_admet_tox_validation_score.py
 scoring/validate_tdc_admet_tox_run.py
+scoring/verify_tdc_label_table.py
 scripts/allowlist.txt
 scripts/arena.py
 scripts/check-release.sh
@@ -150,6 +151,7 @@ tests/test_public_topic_packages.py
 tests/test_release_safety.py
 tests/test_render_leaderboard.py
 tests/test_runner_smoke.py
+tests/test_scoring_contracts.py
 tests/test_validate_golden.py
 tests/test_validate_schemas.py
 website/.gitignore
