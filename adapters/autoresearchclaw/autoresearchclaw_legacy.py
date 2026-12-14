@@ -358,10 +358,13 @@ def apply_host_scoring_boundary(root: Path) -> None:
             "/workspace/score.json and do not call the local scorer. The trace MUST "
             "include experiment_id, internal_validation_score, "
             "selected_experiment_id, framework_native_execution=true, "
-            "consumed_topic_input=true, workspace_trace_root=/workspace, "
-            "prediction_artifact, idea_artifact=research_idea.json, "
-            "idea_locked_before_experiments=true, and provider values read from OPENAI_MODEL and "
-            "OPENAI_BASE_URL. No fallback scorer is allowed.\\n"'''
+            "consumed_topic_input=true (boolean true, never a dict), "
+            "workspace_trace_root=/workspace, prediction_artifact, "
+            "idea_artifact=research_idea.json, idea_locked_before_experiments=true, "
+            "framework_internal_model=<OPENAI_MODEL>, "
+            "framework_internal_api_base_url=<OPENAI_BASE_URL>, and "
+            "first_experiment_started_at=<ISO-8601 timestamp after the idea lock>. "
+            "No fallback scorer is allowed.\\n"'''
     text = text[:i] + new_prompt + text[j:]
     code_generation.write_text(text, encoding="utf-8")
 
@@ -453,6 +456,46 @@ def apply_host_scoring_boundary(root: Path) -> None:
         if text.count(old) != 1:
             raise LegacyPatchError(f"code-generation boundary anchor not unique: {old!r}")
         text = text.replace(old, new, 1)
+
+    # 2c) Old scorer-absence heuristics reject ordinary experiment code
+    # ("placeholder" in a comment, a model fallback path). Keep only the
+    # sandbox-wide runpy ban; Stage 12 validates the actual numeric metric.
+    old_patterns = (
+        '        forbidden_delivery_patterns = (\n'
+        '            "fallback_summary",\n'
+        '            "run_official_or_fallback",\n'
+        '            "placeholder",\n'
+        '            "runpy",\n'
+        '        )'
+    )
+    new_patterns = (
+        '        forbidden_delivery_patterns = (\n'
+        '            "runpy",\n'
+        '        )'
+    )
+    if text.count(old_patterns) != 1:
+        raise LegacyPatchError("code-generation forbidden-pattern block is not unique")
+    text = text.replace(old_patterns, new_patterns, 1)
+    if text.count("            none_score_found = False\n") != 1:
+        raise LegacyPatchError("code-generation metric placeholder flag is not unique")
+    text = text.replace("            none_score_found = False\n", "", 1)
+    metric_block = (
+        '                metric_literal = literal_items.get("internal_validation_score")\n'
+        '                if isinstance(metric_literal, ast.Constant) and metric_literal.value is None:\n'
+        '                    none_score_found = True\n'
+    )
+    if text.count(metric_block) != 1:
+        raise LegacyPatchError("code-generation metric placeholder check is not unique")
+    text = text.replace(metric_block, "", 1)
+    none_block = (
+        '            if none_score_found:\n'
+        '                delivery_semantic_errors.append(\n'
+        '                    "internal_validation_score has a None/null placeholder"\n'
+        '                )\n'
+    )
+    if text.count(none_block) != 1:
+        raise LegacyPatchError("code-generation metric placeholder error is not unique")
+    text = text.replace(none_block, "", 1)
     code_generation.write_text(text, encoding="utf-8")
 
     text = code_agent.read_text(encoding="utf-8")
@@ -530,6 +573,49 @@ def apply_host_scoring_boundary(root: Path) -> None:
         if text.count(old) != 1:
             raise LegacyPatchError(f"code-agent boundary anchor not unique: {old!r}")
         text = text.replace(old, new, 1)
+
+    old_patterns = (
+        '            forbidden_delivery_patterns = (\n'
+        '                "fallback_summary",\n'
+        '                "run_official_or_fallback",\n'
+        '            )'
+    )
+    if text.count(old_patterns) != 1:
+        raise LegacyPatchError("code-agent forbidden-pattern block is not unique")
+    text = text.replace(old_patterns, "            forbidden_delivery_patterns = ()", 1)
+    fallback_check = (
+        '                if any(\n'
+        '                    "placeholder" in value or "fallback" in value\n'
+        '                    for value in string_constants\n'
+        '                ):\n'
+        '                    critical.append(\n'
+        '                        "[main.py] Placeholder/fallback score paths are forbidden; the host computes "\n'
+        '                        "the official score"\n'
+        '                    )\n'
+    )
+    if text.count(fallback_check) != 1:
+        raise LegacyPatchError("code-agent literal fallback check is not unique")
+    text = text.replace(fallback_check, "", 1)
+    if text.count("                none_score_literals = []\n") != 1:
+        raise LegacyPatchError("code-agent metric placeholder flag is not unique")
+    text = text.replace("                none_score_literals = []\n", "", 1)
+    metric_block = (
+        '                    metric_literal = literal_items.get("internal_validation_score")\n'
+        '                    if isinstance(metric_literal, ast.Constant) and metric_literal.value is None:\n'
+        '                        none_score_literals.append(dict_node)\n'
+    )
+    if text.count(metric_block) != 1:
+        raise LegacyPatchError("code-agent metric placeholder check is not unique")
+    text = text.replace(metric_block, "", 1)
+    none_block = (
+        '                if none_score_literals:\n'
+        '                    critical.append(\n'
+        '                        "[main.py] internal_validation_score may not be assigned a None/null placeholder"\n'
+        '                    )\n'
+    )
+    if text.count(none_block) != 1:
+        raise LegacyPatchError("code-agent metric placeholder error is not unique")
+    text = text.replace(none_block, "", 1)
     code_agent.write_text(text, encoding="utf-8")
 
     # 3) Replace the runtime score validator with host ownership checks.

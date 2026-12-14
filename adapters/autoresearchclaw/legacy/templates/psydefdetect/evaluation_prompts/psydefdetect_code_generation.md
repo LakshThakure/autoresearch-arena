@@ -24,16 +24,25 @@ DELIVERY: write predictions for every `eval_record_id` to a condition prediction
 copy the selected condition's predictions to `/workspace/predictions.jsonl` (or
 `/workspace/submission.csv`). Write `/workspace/experiment_trace.json` as one top-level JSON
 object with exactly two `experiments`, each with a unique `experiment_id`, a numeric
-`internal_validation_score`, and its prediction path; set `selected_experiment_id`,
-`framework_native_execution: true`, `consumed_topic_input: true`,
-`workspace_trace_root: "/workspace"`, `prediction_artifact: "predictions.jsonl"` (or the
-submission filename), `idea_artifact: "research_idea.json"`,
-`idea_locked_before_experiments: true`, `framework_internal_model` from `OPENAI_MODEL`,
-`framework_internal_api_base_url` from `OPENAI_BASE_URL`, and
-`first_experiment_started_at` as a timezone-aware wall-clock timestamp strictly after the
-research-idea lock. Write `/workspace/final_report.md`. Do not write `/workspace/score.json`,
-do not fabricate metrics, and do not copy values from prompts.
+`internal_validation_score`, and its prediction path. The top-level object MUST contain all of
+these entries, with these exact types:
+- `"selected_experiment_id": "<id>"`
+- `"framework_native_execution": true`
+- `"consumed_topic_input": true` — the boolean `true`, never a mapping or object
+- `"workspace_trace_root": "/workspace"`
+- `"prediction_artifact": "predictions.jsonl"` (or the submission filename)
+- `"idea_artifact": "research_idea.json"`
+- `"idea_locked_before_experiments": true`
+- `"framework_internal_model": "<value of OPENAI_MODEL>"`
+- `"framework_internal_api_base_url": "<value of OPENAI_BASE_URL>"`
+- `"first_experiment_started_at": "<timezone-aware wall-clock timestamp>"`
+`first_experiment_started_at` must be captured when the first condition actually starts and
+must be strictly after the research-idea lock. Write `/workspace/final_report.md`. Do not
+write `/workspace/score.json`, do not fabricate metrics, and do not copy values from prompts.
 IMPLEMENTATION CHECKLIST: after each condition prediction is written, load the internal
-validation result with `json.load` and use that numeric value to build the trace. Write the
+validation result with `json.load` and use that numeric value to build the trace. The final
+trace object must contain the literal top-level keys `idea_artifact` (value
+`research_idea.json`) and `idea_locked_before_experiments` (boolean `true`), and must set
+`consumed_topic_input` to the boolean `true`. Write the
 final trace, predictions, and report only after both conditions finish. Keep the
 implementation short and executable; do not add prose about forbidden paths.
