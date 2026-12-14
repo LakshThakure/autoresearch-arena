@@ -43,6 +43,10 @@ def valid_trace(prediction: str = "predictions.jsonl") -> dict:
     }
 
 
+def write_root_idea(workspace: Path) -> None:
+    write(workspace / "research_idea.json", "{}")
+
+
 class HandoffTests(unittest.TestCase):
     def test_psydef_promotes_prediction_trace_and_report(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -52,6 +56,7 @@ class HandoffTests(unittest.TestCase):
             write(deliverables / "experiment_trace.json", json.dumps(valid_trace()))
             write(deliverables / "final_report.md", "# Report\n")
             write(deliverables / "score.json", '{"psydefdetect_score": 0.5}\n')
+            write_root_idea(workspace)
 
             result = handoff.promote("psydefdetect", workspace, artifact_root)
 
@@ -69,6 +74,7 @@ class HandoffTests(unittest.TestCase):
             write(deliverables / "submission.csv", "id,label\n")
             write(deliverables / "experiment_trace.json", json.dumps(valid_trace()))
             write(deliverables / "final_report.md", "# Report\n")
+            write_root_idea(workspace)
 
             handoff.promote("psydefdetect", workspace, artifact_root)
 
@@ -81,6 +87,7 @@ class HandoffTests(unittest.TestCase):
             deliverables = artifact_root / "deliverables"
             write(deliverables / "predictions.jsonl", "p\n")
             write(deliverables / "final_report.md", "# Report\n")
+            write_root_idea(workspace)
 
             with self.assertRaises(handoff.HandoffError) as raised:
                 handoff.promote("psydefdetect", workspace, artifact_root)
@@ -112,6 +119,7 @@ class HandoffTests(unittest.TestCase):
             write(workspace / "final_report.md", "# Root report\n")
             deliverables = artifact_root / "deliverables"
             write(deliverables / "predictions.jsonl", "p\n")
+            write_root_idea(workspace)
 
             handoff.promote("psydefdetect", workspace, artifact_root)
 
@@ -125,6 +133,7 @@ class HandoffTests(unittest.TestCase):
             write(deliverables / "experiment_trace.json", json.dumps(valid_trace()))
             write(deliverables / "final_report.md", "# Report\n")
             write(workspace / "score.json", '{"psydefdetect_score": 0.5}\n')
+            write_root_idea(workspace)
 
             handoff.promote("psydefdetect", workspace, artifact_root)
 
@@ -132,6 +141,18 @@ class HandoffTests(unittest.TestCase):
             moved = artifact_root / "framework_score.json"
             self.assertTrue(moved.is_file())
             self.assertIn("psydefdetect_score", moved.read_text())
+
+    def test_psydef_requires_root_idea(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace, artifact_root = make_workspace(Path(tmp))
+            deliverables = artifact_root / "deliverables"
+            write(deliverables / "predictions.jsonl", "p\n")
+            write(deliverables / "experiment_trace.json", json.dumps(valid_trace()))
+            write(deliverables / "final_report.md", "# Report\n")
+            write(deliverables / "research_idea.json", "{}")
+            with self.assertRaises(handoff.HandoffError) as raised:
+                handoff.promote("psydefdetect", workspace, artifact_root)
+            self.assertIn("research_idea.json", str(raised.exception))
 
     def test_arc_rejects_preexisting_root_score(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -163,7 +184,7 @@ class HandoffTests(unittest.TestCase):
             write(deliverables / "predictions.jsonl", '{"id":"x","predicted_label":1}\n')
             write(deliverables / "experiment_trace.json", json.dumps(valid_trace()))
             write(deliverables / "final_report.md", "# Report\n")
-            write(deliverables / "research_idea.json", "{}")
+            write(workspace / "research_idea.json", "{}")
 
             handoff.promote("psydefdetect", workspace, artifact_root)
             trace = arena.require_artifacts(arena.TOPICS["psydefdetect"], workspace)

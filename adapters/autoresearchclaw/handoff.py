@@ -21,7 +21,7 @@ PREDICTION_CANDIDATES = {
 TOPIC_FILES = {
     "psydefdetect": {
         "required": ("experiment_trace.json", "final_report.md"),
-        "optional": ("research_idea.json",),
+        "optional": (),
     },
     "arc_wbe_2026": {
         "required": ("experiment_trace.json", "final_report.md"),
@@ -168,6 +168,14 @@ def promote(topic: str, workspace: Path, artifact_root: Path) -> dict:
             promoted.append(name + "/")
         else:
             warnings.append(f"optional directory not found: {name}")
+
+    if topic == "psydefdetect":
+        idea = workspace / "research_idea.json"
+        if not _regular_nonempty(idea):
+            raise HandoffError(
+                "missing required native artifact: research_idea.json "
+                "(Stage 8 must write it before the first experiment)"
+            )
 
     return {
         "topic": topic,
