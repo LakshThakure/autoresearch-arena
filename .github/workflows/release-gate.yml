@@ -60,21 +60,31 @@ jobs:
         run: |
           python3 --version
           python3 -m py_compile scoring/*.py
-          python3 -m py_compile scripts/arena.py scripts/render_leaderboard.py adapters/*/*.py
+          python3 -m py_compile scripts/*.py judge/*.py scoring/*.py adapters/*/*.py
           bash -n scripts/*.sh scripts/runner/*.sh
           python3 -c "import json,glob; [json.load(open(f)) for f in glob.glob('schemas/*.json')+glob.glob('scoring/*.json')+glob.glob('templates/**/*.json',recursive=True)]"
           python3 scripts/validate_schemas.py --all-repo
+          for f in adapters/*/adapter.json; do python3 scripts/validate_schemas.py --manifest "$f" >/dev/null; done
+          for m in trajectory_metrics trajectory_judge orchestrator hybrid_judge; do python3 judge/$m.py --help >/dev/null; done
           bash scripts/check-release.sh --path templates
           bash scripts/check-release.sh --path schemas
           python3 tests/test_release_safety.py
           python3 tests/test_validate_golden.py
           python3 tests/test_arena.py
+          python3 tests/test_arena_contracts.py
+          python3 tests/test_adapter_compat.py
           python3 tests/test_builtin_adapters.py
+          python3 tests/test_judge_contracts.py
           python3 tests/test_public_topic_packages.py
           python3 tests/test_render_leaderboard.py
           python3 tests/test_runner_smoke.py
+          python3 tests/test_run_matrix.py
+          python3 tests/test_scoring_contracts.py
           python3 tests/test_native_marker.py
           python3 tests/test_validate_schemas.py
+          python3 tests/test_release_bundle.py
+          python3 scripts/run_matrix.py --dry-run --out /tmp/arena-plan.json
+          python3 scripts/run_matrix.py --preflight --out /tmp/arena-preflight.json
           bash scripts/selfcheck_tdc.sh
 
   website:

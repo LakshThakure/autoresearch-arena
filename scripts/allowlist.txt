@@ -49,9 +49,14 @@ contracts/tdc_admet_tox_contract.md
 docs/FAQ.md
 docs/FAQ.zh-CN.md
 docs/announcement.md
+docs/community-reproduction-report.md
+docs/historical-evidence-inventory.md
 docs/metric-system.md
+docs/model-compatibility-matrix.md
 docs/participant_quickstart.md
 docs/participant_quickstart.zh-CN.md
+docs/release-draft.md
+docs/remaining-issues.md
 docs/rules.md
 docs/run-record.md
 docs/scorer-contracts.md
@@ -105,6 +110,7 @@ scoring/validate_tdc_admet_tox_run.py
 scoring/verify_tdc_label_table.py
 scripts/allowlist.txt
 scripts/arena.py
+scripts/build_release.py
 scripts/check-release.sh
 scripts/check_native_marker.sh
 scripts/forbidden-hosts.txt
@@ -156,6 +162,7 @@ tests/test_judge_contracts.py
 tests/test_native_marker.py
 tests/test_public_topic_packages.py
 tests/test_release_safety.py
+tests/test_release_bundle.py
 tests/test_render_leaderboard.py
 tests/test_runner_smoke.py
 tests/test_run_matrix.py

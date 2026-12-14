@@ -1,5 +1,7 @@
 # 快速开始
 
+> **请使用当前 `main` 检出。** 旧版 `v0.2.3` 发布包早于 `scripts/arena.py` 和 `adapters/`，下列命令无法从该归档运行。
+
 本指南介绍如何使用内置或自定义适配器运行公开任务。任务输入、输出、运行限制和评分方法见 [`contracts/`](../contracts/)；通用要求见[规则](rules.md)。
 
 ## 环境要求
@@ -55,6 +57,20 @@ python3 scripts/arena.py run --topic all --framework autoresearchclaw
 ```bash
 python3 scripts/arena.py run --topic all --framework all
 ```
+
+每次尝试都会在运行根目录写入 `run_manifest.json`，记录 attempt id、逻辑条件 id、产物哈希、执行/评分/评审状态和是否具备榜单资格。字段定义见 [`run-record.md`](run-record.md)。旧的 `workspace/`、`logs/e2e.log`、`local_metrics.json` 和批次 `summary.json` 仍可读取。
+
+## 规划 140 个条件
+
+历史设计为 5 个任务 × 7 个框架 × 4 个记录模型标签 = 140 个逻辑条件。以下命令完全离线枚举和预检，不启动 Docker、不下载数据、不调用模型：
+
+```bash
+export TMPDIR="$(mktemp -d)"
+python3 scripts/run_matrix.py --dry-run --out "$TMPDIR/arena-plan.json"
+python3 scripts/run_matrix.py --preflight --out "$TMPDIR/arena-preflight.json"
+```
+
+历史标签不是服务模型 ID。请用 `--model-map configs/model-map.example.json` 或 `ARENA_MODEL_ALIASES` 显式映射；未映射的标签会在任何付费调用前保持阻塞。`scripts/run_matrix.py --run` 必须显式启用，默认串行，使用原子状态文件断点续跑，重试会创建新的 attempt 目录。枚举出 140 个条件不等于其中任何一条已经真实运行。
 
 运行器只准备所选任务，并在独立容器中逐项执行。未支持的组合会记入批次摘要；只要有组合不支持、运行失败或评分器报错，命令就会以非零状态退出。已完成的运行及本地指标仍保存在批次目录中。需要重跑单项时，明确选择一个任务和一个框架。
 

@@ -69,14 +69,19 @@ def _from_manifest(run_dir: Path) -> dict[str, object] | None:
         nested = payload.get("condition")
         topic = payload.get("topic") or (nested.get("topic") if isinstance(nested, dict) else None)
         framework = payload.get("framework") or (nested.get("framework") if isinstance(nested, dict) else None)
-        model = payload.get("model") or payload.get("actual_model")
+        if "model_actual" in payload:
+            model = payload.get("model_actual")
+            model_source = "run_manifest_actual" if isinstance(model, str) and model.strip() else "unknown"
+        else:
+            model = payload.get("model")
+            model_source = "run_manifest" if isinstance(model, str) and model.strip() else "unknown"
         if not topic and not framework and not model:
             continue
         return {
             "topic": topic if isinstance(topic, str) else None,
             "framework": framework if isinstance(framework, str) else None,
             "model": model if isinstance(model, str) and model.strip() else None,
-            "model_source": "run_manifest" if isinstance(model, str) and model.strip() else "unknown",
+            "model_source": model_source,
             "attempt_id": payload.get("attempt_id"),
             "condition_id": payload.get("condition_id"),
             "identity_source": "run_manifest",
@@ -101,12 +106,17 @@ def _from_summary(run_dir: Path) -> dict[str, object] | None:
             continue
         topic = row.get("topic")
         framework = row.get("framework")
-        model = row.get("model")
+        if "model_actual" in row:
+            model = row.get("model_actual")
+            model_source = "batch_summary_actual" if isinstance(model, str) and model.strip() else "unknown"
+        else:
+            model = row.get("model")
+            model_source = "batch_summary" if isinstance(model, str) and model.strip() else "unknown"
         return {
             "topic": topic if isinstance(topic, str) else None,
             "framework": framework if isinstance(framework, str) else None,
             "model": model if isinstance(model, str) and model.strip() else None,
-            "model_source": "batch_summary" if isinstance(model, str) and model.strip() else "unknown",
+            "model_source": model_source,
             "attempt_id": row.get("attempt_id"),
             "condition_id": row.get("condition_id"),
             "identity_source": "batch_summary",
