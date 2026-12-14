@@ -40,6 +40,7 @@ assets/autoresearch-arena-overview.png
 assets/leaderboard-snapshot.svg
 assets/process-profiles.svg
 configs/provider.example.toml
+configs/model-map.example.json
 contracts/arc_wbe_2026_contract.md
 contracts/babylm_contract.md
 contracts/mountaincar_continuous_contract.md
@@ -110,6 +111,7 @@ scripts/forbidden-hosts.txt
 scripts/gitleaks.toml
 scripts/preflight.py
 scripts/render_leaderboard.py
+scripts/run_matrix.py
 scripts/run_record.py
 scripts/runner/my_framework_wrapper.sh
 scripts/selfcheck_tdc.sh
@@ -156,6 +158,7 @@ tests/test_public_topic_packages.py
 tests/test_release_safety.py
 tests/test_render_leaderboard.py
 tests/test_runner_smoke.py
+tests/test_run_matrix.py
 tests/test_scoring_contracts.py
 tests/test_validate_golden.py
 tests/test_validate_schemas.py
