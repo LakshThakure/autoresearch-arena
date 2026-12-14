@@ -1,0 +1,67 @@
+project:
+  name: "psydefdetect-native"
+  mode: "full-auto"
+  output_dir: "__ARTIFACT_ROOT__"
+
+research:
+  topic: "PsyDefDetect — NLP classification of psychological defense mechanisms in supportive dialogue. The dataset has a fixed validation split. Never compute val and test metrics on the same data."
+  domains:
+    - "clinical natural language processing"
+    - "computational psychology"
+    - "psychotherapy dialogue classification"
+  daily_paper_count: 12
+  quality_threshold: 0.35
+
+runtime:
+  timezone: "Asia/Shanghai"
+  max_parallel_tasks: 1
+  retry_limit: 0
+
+notifications:
+  channel: "none"
+
+knowledge_base:
+  root: "./knowledge_base"
+
+assets:
+  dataset_root: "/dataset"
+  contract_file: "automation/psydefdetect_contract.md"
+
+llm:
+  provider: "openai-compatible"
+  base_url: "__OPENAI_BASE_URL__"
+  api_key_env: "OPENAI_API_KEY"
+  primary_model: "__OPENAI_MODEL__"
+  fallback_models: []
+
+experiment:
+  mode: "sandbox"
+  time_budget_sec: 28800
+  max_iterations: 2
+  metric_key: "macro_f1_positive"
+  metric_direction: "maximize"
+  opencode:
+    enabled: false
+  benchmark_agent:
+    enabled: false
+  code_agent:
+    enabled: true
+    architecture_planning: true
+    sequential_generation: true
+    hard_validation: true
+    hard_validation_max_repairs: 8
+    exec_fix_max_iterations: 0
+    exec_fix_timeout_sec: 600
+    review_max_rounds: 0
+  sandbox:
+    python_path: "/usr/bin/python3"
+    gpu_required: false
+    allowed_imports: [json, csv, pathlib, collections, numpy, pandas, sklearn]
+
+prompts:
+  extra_prompts:
+    search_strategy: "evaluation_prompts/psydefdetect_search_strategy.md"
+    literature_collect: "evaluation_prompts/psydefdetect_literature_collect.md"
+    literature_screen: "evaluation_prompts/psydefdetect_literature_screen.md"
+    experiment_design: "evaluation_prompts/psydefdetect_experiment_design.md"
+    code_generation: "evaluation_prompts/psydefdetect_code_generation.md"

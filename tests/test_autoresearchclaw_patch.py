@@ -71,11 +71,11 @@ class TopicInitPatchTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "patch target"):
                 patcher.patch_topic_init(path)
 
-    def test_launch_applies_patch_before_exec(self):
+    def test_launch_applies_patch_before_native_run(self):
         launch = (ROOT / "adapters" / "autoresearchclaw" / "launch.py").read_text(encoding="utf-8")
         self.assertIn("from topic_init_patch import patch_topic_init", launch)
         self.assertIn("patch_topic_init()", launch)
-        self.assertLess(launch.index("patch_topic_init()"), launch.index("os.execvp"))
+        self.assertLess(launch.index("patch_topic_init()"), launch.index("completed = subprocess.run"))
 
 
 if __name__ == "__main__":

@@ -62,6 +62,25 @@ This proves the new contract is compatible with the prior complete artifact
 shape. The new adapter's missing piece is the **run-time handoff** that creates
 those root files from the framework's `deliverables/`, not the contract itself.
 
+## Port status (2026-12-14)
+
+The PsyDefDetect handoff and patches are now ported into
+`adapters/autoresearchclaw/`:
+
+- `autoresearchclaw_legacy.py` copies the framework, renders the topic config,
+  applies the prior patches, applies the Stage 8 idea lock, and validates the
+  idea provenance;
+- `handoff.py` promotes the real `deliverables/` files to the workspace root,
+  moves the framework's self-evaluation score under the artifact root, and
+  refuses symlinks, missing required files, or a pre-existing root score;
+- `launch.py` runs the pipeline under an explicit artifact root and invokes the
+  handoff only after a successful native exit.
+
+Offline coverage: 11 handoff tests, 7 legacy/Stage 8 tests, and 3 launch tests.
+A bounded real run with the ported adapter reached
+`Stage 01/23 TOPIC_INIT — done (62.0s)` with a 6,301-byte `goal.md`. A full run,
+handoff, host score, and process review are still pending.
+
 ## Prior handoff reference
 
 The AutoResearchClaw handoff used by these runs is:

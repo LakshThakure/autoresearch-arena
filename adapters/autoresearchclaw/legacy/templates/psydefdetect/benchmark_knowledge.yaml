@@ -1,0 +1,16 @@
+domains:
+  psydefdetect:
+    keywords:
+      - psydefdetect
+      - psychological defense mechanism
+      - defense mechanism classification
+    standard_benchmarks:
+      - name: PsyDefDetect
+        tier: 1
+        domain: text_classification
+        size_mb: 5
+        classes: 9
+        metrics: [macro_f1_positive_1_8]
+        api: "json.load(open('/dataset/PsyDefConv.json', encoding='utf-8'))"
+        note: "Use the fixed split at /workspace/automation/psydefdetect_split.json and the local scorer."
+    method_note: "The benchmark host does not prescribe a method. The framework must choose and justify two materially different methods from the installed dependencies."

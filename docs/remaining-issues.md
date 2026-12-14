@@ -135,6 +135,11 @@ into root to force a pass.
 
 Details and raw-path references: `docs/bounded-multi-route-20261214.md`.
 
+- **AutoResearchClaw PsyDefDetect handoff (ported):** the new adapter now copies
+  the pinned framework, applies the prior patches and Stage 8 idea lock, runs
+  under an explicit artifact root, promotes `deliverables/` to root, and
+  verifies the idea provenance. A bounded real run reached Stage 01 in 62.0s.
+  A full run through finalization, host scoring, and review is still pending.
 - **AutoResearchClaw × ARC-WBE-2026:** Stage 01 completed in 70.2s with a
   1,793-byte `goal.md`; the monitor stopped the run while Stage 02 was
   starting. The manifest records `interrupted`; the root-owned `checkpoint.json`
