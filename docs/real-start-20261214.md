@@ -102,6 +102,11 @@ Regression coverage:
 `tests/test_arena_contracts.py::test_unreadable_artifact_is_recorded_not_fatal`
 and `::test_manifest_update_survives_unreadable_container_artifact`.
 
+The batch `summary.json` was written by the pre-fix runner and still records
+`failed` with the `PermissionError`; it was not edited. The run manifest was
+updated with the fixed runner to `execution.state=interrupted` and the real
+48-file artifact inventory, including the unreadable checkpoint entry.
+
 ## Evidence level
 
 | claim | result |
