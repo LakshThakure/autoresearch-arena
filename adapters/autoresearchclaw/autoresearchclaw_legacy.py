@@ -27,13 +27,14 @@ PATCH_ROOT = Path(__file__).resolve().parent / "legacy" / "patches"
 
 
 def render_config(template_text: str, *, model: str, base_url: str,
-                  artifact_root: str) -> str:
+                  artifact_root: str, python_path: str) -> str:
     """Fill the topic config placeholders without embedding credentials."""
     return (
         template_text
         .replace("__OPENAI_MODEL__", model)
         .replace("__OPENAI_BASE_URL__", base_url)
         .replace("__ARTIFACT_ROOT__", artifact_root)
+        .replace("__PYTHON_PATH__", python_path)
     )
 
 
@@ -113,6 +114,7 @@ def prepare_workspace(
         model=model,
         base_url=base_url,
         artifact_root=str(artifact_root),
+        python_path=sys.executable,
     )
     (workspace / "config.psydefdetect.yaml").write_text(config_text, encoding="utf-8")
 

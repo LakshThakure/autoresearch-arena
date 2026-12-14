@@ -54,7 +54,7 @@ experiment:
     exec_fix_timeout_sec: 600
     review_max_rounds: 0
   sandbox:
-    python_path: "/usr/bin/python3"
+    python_path: "__PYTHON_PATH__"
     gpu_required: false
     allowed_imports: [json, csv, pathlib, collections, numpy, pandas, sklearn]
 

@@ -26,14 +26,16 @@ def _execute_something_else():
 class LegacyWorkspaceTests(unittest.TestCase):
     def test_render_config_substitutes_placeholders(self):
         text = legacy.render_config(
-            'model: "__OPENAI_MODEL__"\nbase: "__OPENAI_BASE_URL__"\nout: "__ARTIFACT_ROOT__"\n',
+            'model: "__OPENAI_MODEL__"\nbase: "__OPENAI_BASE_URL__"\nout: "__ARTIFACT_ROOT__"\npython: "__PYTHON_PATH__"\n',
             model="test-model",
             base_url="https://example.test/v1",
             artifact_root="/workspace/artifacts/run",
+            python_path="/usr/local/bin/python3",
         )
         self.assertIn('model: "test-model"', text)
         self.assertIn('base: "https://example.test/v1"', text)
         self.assertIn('out: "/workspace/artifacts/run"', text)
+        self.assertIn('python: "/usr/local/bin/python3"', text)
         self.assertNotIn("__", text)
 
     def test_prepare_workspace_copies_templates_and_links_dataset(self):
@@ -82,6 +84,7 @@ class LegacyWorkspaceTests(unittest.TestCase):
             self.assertIn('primary_model: "test-model"', config)
             self.assertIn('base_url: "https://example.test/v1"', config)
             self.assertIn(str(workspace / "artifacts" / "run"), config)
+            self.assertIn(f'python_path: "{sys.executable}"', config)
             self.assertNotIn("__OPENAI", config)
 
     def test_prepare_workspace_rejects_unported_topic(self):
