@@ -52,9 +52,13 @@ Docker 和本地镜像；此时 Dockerfile 路由通常显示 `image_build_requi
 
 ## 当前验证状态（2026-12-14）
 
-这是一个**实验性**基准，不是一组已完成的社区运行结果：
+这是一个**实验性**基准，新的 `rceval-arena` 运行器尚未完整跑通一条路由：
 
-- 本工作尚未有路由完成执行并获得正式评分；
+- 之前的 `real_eval` campaign 已有七个框架在 PsyDefDetect 上的完整运行和任务
+  分数（见 [`historical-run-index.md`](historical-run-index.md)）；这些是历史
+  证据，不是新的 arena 运行；
+- 新适配器没有移植旧版的根级产物交接，框架可能跑到较后阶段，但契约文件仍
+  留在工作区子目录；
 - AutoResearchClaw × PsyDefDetect 到过 Stage 03，AutoResearchClaw ×
   ARC-WBE-2026 到过 Stage 01，随后被有界监控停止；
 - MountainCar 被损坏的数据集软链阻塞，TDC 被过期的派生 manifest 阻塞，

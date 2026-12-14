@@ -6,7 +6,14 @@ placeholder score. The public checkout was not connected to the private paper
 archive; one AutoResearchClaw × PsyDefDetect route was started first on a local
 provider and then on the Bianxie endpoint, and two additional route smokes were
 attempted (AutoResearchClaw × ARC-WBE-2026 and EvoScientist × PsyDefDetect).
-No completed run, formal score, or process review exists.
+
+**Historical context:** the prior `real_eval` campaigns contain complete runs
+and task scores for all seven frameworks on PsyDefDetect and for several other
+tasks. Those are indexed in
+[`historical-run-index.md`](historical-run-index.md). The gap is the **new
+`rceval-arena` runner**: it has no completed run yet because the rewritten
+adapters did not port the prior handoff/finalizer. Do not confuse the two
+evidence sets.
 
 ## 1. Real execution prerequisites
 

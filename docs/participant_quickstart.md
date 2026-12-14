@@ -42,9 +42,16 @@ normal result for every Dockerfile-backed adapter.
 
 ## Current verification status (2026-12-14)
 
-This is an **experimental** benchmark, not a set of finished community runs:
+This is an **experimental** benchmark, and the new `rceval-arena` runner has not
+yet completed a route:
 
-- no route has completed execution and received a formal score in this work;
+- prior `real_eval` campaigns contain complete runs and task scores for all
+  seven frameworks on PsyDefDetect (see
+  [`historical-run-index.md`](historical-run-index.md)); those are historical
+  evidence, not new arena runs;
+- the new adapters lost the prior root-level handoff, so a native framework may
+  run to a late stage but leave its contract files under a workspace
+  subdirectory;
 - AutoResearchClaw × PsyDefDetect reached Stage 03 and AutoResearchClaw ×
   ARC-WBE-2026 reached Stage 01 before the bounded monitor stopped them;
 - MountainCar is blocked by a broken dataset symlink, TDC by a stale derived

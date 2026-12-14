@@ -12,6 +12,7 @@ entry.
 | claim | status |
 |---|---|
 | routes declared by the seven built-in adapters | 35 |
+| prior `real_eval` complete runs | **yes** for all seven frameworks on PsyDefDetect and several other tasks; see [`historical-run-index.md`](historical-run-index.md) |
 | routes with a fresh end-to-end run in this work | **0** |
 | routes with a real framework start | **3 route starts**: AutoResearchClaw × PsyDefDetect, AutoResearchClaw × ARC-WBE-2026, and one EvoScientist prebuilt-runtime smoke (not an official adapter run) |
 | conditions enumerable offline | 140 |

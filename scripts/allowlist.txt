@@ -53,6 +53,7 @@ docs/announcement.md
 docs/community-reproduction-report.md
 docs/historical-evidence-inventory.md
 docs/metric-system.md
+docs/historical-run-index.md
 docs/bounded-multi-route-20261214.md
 docs/model-compatibility-matrix.md
 docs/participant_quickstart.md
