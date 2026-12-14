@@ -13,10 +13,10 @@ entry.
 |---|---|
 | routes declared by the seven built-in adapters | 35 |
 | routes with a fresh end-to-end run in this work | **0** |
-| routes with a real framework start | **1** (AutoResearchClaw × PsyDefDetect; failed at Stage 01) |
+| routes with a real framework start | **3 route starts**: AutoResearchClaw × PsyDefDetect, AutoResearchClaw × ARC-WBE-2026, and one EvoScientist prebuilt-runtime smoke (not an official adapter run) |
 | conditions enumerable offline | 140 |
 | conditions with a local service-model mapping | 0 (no map supplied) |
-| conditions attempted with a real model | **1** (0 completed, 0 scored) |
+| conditions attempted with a real model | **1 condition** (PsyDefDetect × AutoResearchClaw) attempted twice; 2 additional route smoke starts; 0 completed, 0 scored |
 | conditions with an independent formal score | **0** |
 | conditions comparable to the paper | **0** |
 
@@ -30,10 +30,10 @@ offline preflight is not evidence that the route works.
 | AI-Researcher | 5 | OpenAI-compatible model; service mapping required | blocked until M1–M4 are mapped and credentials exist |
 | AI-Scientist-v2 | 5 | native LLM + VLM allowlist accepts only `gpt-4o-2024-05-13`, `gpt-4o-2024-08-06`, `gpt-4o-mini-2024-07-18`; historical labels are not service IDs | 20 conditions blocked on model identity until a reviewed vision-capable mapping is supplied |
 | ARIS | 5 | upstream release binary is Linux x86_64 only | on non-x86_64 hosts, 20 conditions blocked; on x86_64, model mapping and credentials still required |
-| AutoResearchClaw | 5 | OpenAI-compatible model; BabyLM route requires a GPU; service mapping required | Bianxie service model passed Stage 01–03 (goal.md 13,296 bytes); Stage 04 rate-limited and the bounded run was stopped; root-level finalization remains blocked |
+| AutoResearchClaw | 5 | OpenAI-compatible model; BabyLM route requires a GPU; service mapping required | Bianxie service model passed Stage 01–03 on PsyDefDetect (goal.md 13,296 bytes) and Stage 01 on ARC-WBE-2026 (goal.md 1,793 bytes); both bounded runs were stopped; root-level finalization remains blocked |
 | DeepScientist | 5 | OpenAI-compatible model; service mapping required | blocked until M1–M4 are mapped and credentials exist |
 | Dr. Claw | 5 | OpenAI-compatible model; service mapping required | blocked until M1–M4 are mapped and credentials exist |
-| EvoScientist | 5 | OpenAI-compatible model; BabyLM route requires a GPU; service mapping required | blocked until M1–M4 are mapped and credentials exist; BabyLM also needs GPU |
+| EvoScientist | 5 | OpenAI-compatible model; BabyLM route requires a GPU; service mapping required | built-in image build is blocked by the package network; a prebuilt-runtime smoke started and made model calls but produced no contract artifacts (repeated text stream) |
 
 The preflight distinguishes:
 

@@ -1,11 +1,11 @@
 # Remaining issues and required materials
 
-This file lists what is still missing after the 2026-12-14 offline fix and two
-bounded real attempts. None of these gaps was papered over with a placeholder
-score. The public checkout was not connected to the private paper archive; one
-AutoResearchClaw × PsyDefDetect route was started first on a local provider and
-then on the Bianxie endpoint. The first attempt failed at Stage 01 on an empty
-`goal.md`; the follow-up passed Stage 01–03 and was stopped during Stage 04.
+This file lists what is still missing after the 2026-12-14 offline fix and the
+bounded real-route checks. None of these gaps was papered over with a
+placeholder score. The public checkout was not connected to the private paper
+archive; one AutoResearchClaw × PsyDefDetect route was started first on a local
+provider and then on the Bianxie endpoint, and two additional route smokes were
+attempted (AutoResearchClaw × ARC-WBE-2026 and EvoScientist × PsyDefDetect).
 No completed run, formal score, or process review exists.
 
 ## 1. Real execution prerequisites
@@ -21,8 +21,10 @@ No completed run, formal score, or process review exists.
 
 No real run completed and no formal score or process review was produced. The
 matrix reports 140 enumerable conditions; 1 condition was attempted twice
-(0 completed, 0 scored). The real-start evidence is in
-`docs/real-start-20261214.md`; raw run directories remain outside Git.
+(0 completed, 0 scored), and two additional routes were smoke-started
+(AutoResearchClaw × ARC-WBE-2026, EvoScientist × PsyDefDetect). The evidence is
+in `docs/real-start-20261214.md` and
+`docs/bounded-multi-route-20261214.md`; raw run directories remain outside Git.
 
 ## 2. Model mapping
 
@@ -121,6 +123,37 @@ Next action requires an authorized longer run to get past Stage 04 and a
 framework-native root-level finalizer (or an adapter handoff) for the
 subdirectory output. Do not patch an empty file or copy subdirectory artifacts
 into root to force a pass.
+
+## 5c. Multi-route checks (2026-12-14)
+
+Details and raw-path references: `docs/bounded-multi-route-20261214.md`.
+
+- **AutoResearchClaw × ARC-WBE-2026:** Stage 01 completed in 70.2s with a
+  1,793-byte `goal.md`; the monitor stopped the run while Stage 02 was
+  starting. The manifest records `interrupted`; the root-owned `checkpoint.json`
+  was recorded as unreadable, exercising the new artifact handling.
+- **AutoResearchClaw × MountainCar-Continuous:** blocked before the container.
+  `researchclaweval_data/mountaincar_continuous` is a broken symlink to
+  `.../researchclaweval_data/topic2` (missing). The real files are under
+  `.../workspaces/researchclaweval_data/topic2` and match the frozen hashes.
+  Repointing the symlink needs owner approval; the automatic permission
+  classifier declined it. No model call was made.
+- **AutoResearchClaw × TDC-ADMET-Tox:** blocked before the container. The
+  existing `tdc_admet_tox/public/dataset_manifest.json` lacks the required
+  `archive_sha256` and `split_file_sha256` fields, so the cache verifier
+  rejects it. Re-preparation needs `admet_group.zip` (SHA-256
+  `bd0005246cb6f1672333c28ad202112a8bf071ab65d847848715030308faf1f1`), which is
+  absent from `tdc_admet_tox/.cache/`. Do not hand-edit the manifest.
+- **EvoScientist × PsyDefDetect (prebuilt-runtime smoke):** the built-in image
+  build is blocked by the package network. A custom adapter outside Git used
+  the existing `evoscientist:runtime-ready` image (EvoScientist 0.2.1) and the
+  repository launch script. The process started and made model calls, then
+  emitted a repeated `run_in_background` text stream and produced no contract
+  artifacts within seven minutes. This is not an official adapter run.
+- **Other framework images:** the Dockerfile frontend and Debian `Packages`
+  download from `deb.debian.org` time out for large files; the AI-Researcher
+  upstream is ~762 MB and its fetch was stopped after ~213 MB. This is an
+  environment network limitation, not a framework result.
 
 ## 6. Known verification limits
 

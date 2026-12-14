@@ -144,8 +144,8 @@ python3 scripts/build_release.py --out-dir dist --version 0.3.0-rc1
 | level | achieved here | evidence |
 |---|---|---|
 | **Dry-run success** | yes | 35 routes enumerate; 140 logical conditions enumerate; all are `experimental`/planned |
-| **Real framework start** | **yes, one route** | AutoResearchClaw × PsyDefDetect started in Docker. The first attempt failed on an empty `goal.md`; a Bianxie service-model follow-up with the adapter patch passed Stage 01–03 (13,296-byte `goal.md`) and was stopped during Stage 04 (see `docs/real-start-20261214.md`). |
-| **Real run success** | **no** | 1 route started twice, 0 completed; no formal score; no batch; token/cost unavailable |
+| **Real framework start** | **yes, three route starts** | AutoResearchClaw × PsyDefDetect (first attempt failed on an empty `goal.md`; Bianxie follow-up passed Stage 01–03), AutoResearchClaw × ARC-WBE-2026 (Stage 01 passed), and an EvoScientist prebuilt-runtime smoke (started, no contract artifacts). See `docs/real-start-20261214.md` and `docs/bounded-multi-route-20261214.md`. |
+| **Real run success** | **no** | 3 route starts, 0 completed; no formal score; no batch; token/cost unavailable |
 | **Formal scoring success** | **no** | 0 host scores produced; 0 independent scores; 0 rank-eligible results |
 | **Paper result reproduction** | **no** | only table rendering is reproducible; 125 historical values cannot be recomputed from the public index |
 
@@ -163,6 +163,12 @@ short:
   PsyDefDetect). The first failed at Stage 01; the Bianxie follow-up passed
   Stage 01–03 and was stopped in Stage 04, so there is still no completed run
   or score. No batch was started.
+- Two additional bounded route checks are recorded in
+  [`bounded-multi-route-20261214.md`](bounded-multi-route-20261214.md):
+  AutoResearchClaw × ARC-WBE-2026 passed Stage 01; EvoScientist's
+  prebuilt-runtime smoke started but produced no contract artifacts. MountainCar
+  is blocked by a broken dataset symlink, TDC by a stale derived manifest, and
+  the other framework images by the package-network build failure.
 - Real-run findings: AutoResearchClaw writes under `workspace/native-artifacts/`
   instead of the contract's root paths. The empty-`goal.md` path now has an
   adapter-level retry patch (`adapters/autoresearchclaw/topic_init_patch.py`),
