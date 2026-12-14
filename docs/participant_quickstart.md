@@ -42,22 +42,23 @@ normal result for every Dockerfile-backed adapter.
 
 ## Current verification status (2026-12-14)
 
-This is an **experimental** benchmark, and the new `rceval-arena` runner has not
-yet completed a route:
+This is an **experimental** benchmark. One route has completed in the new
+`rceval-arena` runner; the matrix is not verified:
 
 - prior `real_eval` campaigns contain complete runs and task scores for all
   seven frameworks on PsyDefDetect (see
   [`historical-run-index.md`](historical-run-index.md)); those are historical
   evidence, not new arena runs;
-- the new adapters lost the prior root-level handoff, so a native framework may
-  run to a late stage but leave its contract files under a workspace
-  subdirectory;
-- AutoResearchClaw × PsyDefDetect reached Stage 03 and AutoResearchClaw ×
-  ARC-WBE-2026 reached Stage 01 before the bounded monitor stopped them;
+- **AutoResearchClaw × PsyDefDetect** completed all 23 stages, promoted its root
+  contract artifacts through the ported handoff, and received an independent
+  host score with `rank_eligible: true`; see
+  [`full-run-20261214-autoresearchclaw-psydefdetect.md`](full-run-20261214-autoresearchclaw-psydefdetect.md).
+  The score is new-run evidence, not a paper value, and no process review was
+  requested;
+- AutoResearchClaw × ARC-WBE-2026 reached Stage 01 before the bounded monitor
+  stopped it;
 - MountainCar is blocked by a broken dataset symlink, TDC by a stale derived
-  manifest, and the other framework images by the package-network build;
-- the AutoResearchClaw empty-`goal.md` path and unreadable `checkpoint.json`
-  handling are fixed, but root-level contract finalization remains open.
+  manifest, and the other framework images by the package-network build.
 
 See [`bounded-multi-route-20261214.md`](bounded-multi-route-20261214.md) and
 [`remaining-issues.md`](remaining-issues.md) before planning a large batch.

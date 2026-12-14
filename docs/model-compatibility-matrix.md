@@ -13,13 +13,13 @@ entry.
 |---|---|
 | routes declared by the seven built-in adapters | 35 |
 | prior `real_eval` complete runs | **yes** for all seven frameworks on PsyDefDetect and several other tasks; see [`historical-run-index.md`](historical-run-index.md) |
-| routes with a fresh end-to-end run in this work | **0** |
-| routes with a real framework start | **3 route starts**: AutoResearchClaw × PsyDefDetect, AutoResearchClaw × ARC-WBE-2026, and one EvoScientist prebuilt-runtime smoke (not an official adapter run) |
+| routes with a fresh end-to-end run in this work | **1 route**: AutoResearchClaw × PsyDefDetect; see [`full-run-20261214-autoresearchclaw-psydefdetect.md`](full-run-20261214-autoresearchclaw-psydefdetect.md) |
+| routes with a real framework start | **4 route starts**: AutoResearchClaw × PsyDefDetect (completed), AutoResearchClaw × ARC-WBE-2026, and one EvoScientist prebuilt-runtime smoke (not an official adapter run) |
 | conditions enumerable offline | 140 |
-| conditions with a local service-model mapping | 0 (no map supplied) |
-| conditions attempted with a real model | **1 condition** (PsyDefDetect × AutoResearchClaw) attempted twice; 2 additional route smoke starts; 0 completed, 0 scored |
-| conditions with an independent formal score | **0** |
-| conditions comparable to the paper | **0** |
+| conditions with a local service-model mapping | 0 for the historical M1–M4 labels (no map supplied); the completed route used an explicitly supplied service model |
+| conditions attempted with a real model | **1 condition** completed and scored (PsyDefDetect × AutoResearchClaw); earlier attempts on the same condition plus 2 additional route smoke starts are not counted as success |
+| conditions with an independent formal score | **1** (`independent_score`, `host_scorer`, `rank_eligible: true`, score `0.11975784520844131`) |
+| conditions comparable to the paper | **0** — the new run is not a mapped historical model label and its score is not a paper value |
 
 All 35 routes remain `experimental`. A route declaration, a dry-run, or an
 offline preflight is not evidence that the route works.
@@ -31,7 +31,7 @@ offline preflight is not evidence that the route works.
 | AI-Researcher | 5 | OpenAI-compatible model; service mapping required | blocked until M1–M4 are mapped and credentials exist |
 | AI-Scientist-v2 | 5 | native LLM + VLM allowlist accepts only `gpt-4o-2024-05-13`, `gpt-4o-2024-08-06`, `gpt-4o-mini-2024-07-18`; historical labels are not service IDs | 20 conditions blocked on model identity until a reviewed vision-capable mapping is supplied |
 | ARIS | 5 | upstream release binary is Linux x86_64 only | on non-x86_64 hosts, 20 conditions blocked; on x86_64, model mapping and credentials still required |
-| AutoResearchClaw | 5 | OpenAI-compatible model; BabyLM route requires a GPU; service mapping required | Bianxie service model passed Stage 01–03 on PsyDefDetect (goal.md 13,296 bytes) and Stage 01 on ARC-WBE-2026 (goal.md 1,793 bytes); both bounded runs were stopped; root-level finalization remains blocked |
+| AutoResearchClaw | 5 | OpenAI-compatible model; BabyLM route requires a GPU; service mapping required | **PsyDefDetect route completed** (23/23 stages, independent host score, `rank_eligible: true`) with an authorized service model; ARC-WBE-2026 reached Stage 01; BabyLM, TDC, and MountainCar remain unverified in the new runner |
 | DeepScientist | 5 | OpenAI-compatible model; service mapping required | blocked until M1–M4 are mapped and credentials exist |
 | Dr. Claw | 5 | OpenAI-compatible model; service mapping required | blocked until M1–M4 are mapped and credentials exist |
 | EvoScientist | 5 | OpenAI-compatible model; BabyLM route requires a GPU; service mapping required | built-in image build is blocked by the package network; a prebuilt-runtime smoke started and made model calls but produced no contract artifacts (repeated text stream) |

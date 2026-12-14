@@ -71,15 +71,24 @@ The PsyDefDetect handoff and patches are now ported into
   applies the prior patches, applies the Stage 8 idea lock, and validates the
   idea provenance;
 - `handoff.py` promotes the real `deliverables/` files to the workspace root,
-  moves the framework's self-evaluation score under the artifact root, and
-  refuses symlinks, missing required files, or a pre-existing root score;
+  moves a framework-written self-evaluation score under the artifact root when
+  present, and refuses symlinks, missing required files, or a pre-existing root
+  score;
 - `launch.py` runs the pipeline under an explicit artifact root and invokes the
-  handoff only after a successful native exit.
+  handoff only after a successful native exit;
+- the host-scoring boundary rewrite keeps evaluation labels on the host, uses a
+  train-internal holdout, and rejects a framework-written root `score.json`.
 
-Offline coverage: 11 handoff tests, 7 legacy/Stage 8 tests, and 3 launch tests.
-A bounded real run with the ported adapter reached
-`Stage 01/23 TOPIC_INIT — done (62.0s)` with a 6,301-byte `goal.md`. A full run,
-handoff, host score, and process review are still pending.
+Offline coverage: 12 handoff tests, 7 legacy/Stage 8 tests, 3 launch tests, and
+2 host-scoring boundary tests.
+
+A **complete new-runner attempt** now exists:
+`psydef-full-20261214-r5` finished all 23 stages, passed the handoff and idea
+verification, and received host score `0.11975784520844131` with
+`scoring.state = independent_score` and `rank_eligible = true`. See
+[`full-run-20261214-autoresearchclaw-psydefdetect.md`](full-run-20261214-autoresearchclaw-psydefdetect.md).
+This is new-run evidence, not a historical score, and no process review was
+requested.
 
 ## Prior handoff reference
 

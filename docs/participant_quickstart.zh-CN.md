@@ -52,19 +52,19 @@ Docker 和本地镜像；此时 Dockerfile 路由通常显示 `image_build_requi
 
 ## 当前验证状态（2026-12-14）
 
-这是一个**实验性**基准，新的 `rceval-arena` 运行器尚未完整跑通一条路由：
+这是一个**实验性**基准。新的 `rceval-arena` 运行器已完整跑通一条路由，但矩阵
+尚未验证：
 
 - 之前的 `real_eval` campaign 已有七个框架在 PsyDefDetect 上的完整运行和任务
   分数（见 [`historical-run-index.md`](historical-run-index.md)）；这些是历史
   证据，不是新的 arena 运行；
-- 新适配器没有移植旧版的根级产物交接，框架可能跑到较后阶段，但契约文件仍
-  留在工作区子目录；
-- AutoResearchClaw × PsyDefDetect 到过 Stage 03，AutoResearchClaw ×
-  ARC-WBE-2026 到过 Stage 01，随后被有界监控停止；
+- **AutoResearchClaw × PsyDefDetect** 已完成全部 23 个阶段，通过移植后的
+  handoff 提升根级契约产物，并获得独立主机评分（`rank_eligible: true`）；见
+  [`full-run-20261214-autoresearchclaw-psydefdetect.md`](full-run-20261214-autoresearchclaw-psydefdetect.md)。
+  该分数是新运行证据，不是论文数值，且未请求 process review；
+- AutoResearchClaw × ARC-WBE-2026 到过 Stage 01，随后被有界监控停止；
 - MountainCar 被损坏的数据集软链阻塞，TDC 被过期的派生 manifest 阻塞，
-  其他框架镜像被包管理网络阻塞；
-- AutoResearchClaw 的空 `goal.md` 和不可读 `checkpoint.json` 已修复，但根级
-  契约产物交接仍未完成。
+  其他框架镜像被包管理网络阻塞。
 
 规划大批量运行前，请先阅读
 [`bounded-multi-route-20261214.md`](bounded-multi-route-20261214.md) 和

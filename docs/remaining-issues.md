@@ -1,19 +1,20 @@
 # Remaining issues and required materials
 
-This file lists what is still missing after the 2026-12-14 offline fix and the
-bounded real-route checks. None of these gaps was papered over with a
-placeholder score. The public checkout was not connected to the private paper
-archive; one AutoResearchClaw × PsyDefDetect route was started first on a local
-provider and then on the Bianxie endpoint, and two additional route smokes were
-attempted (AutoResearchClaw × ARC-WBE-2026 and EvoScientist × PsyDefDetect).
+This file lists what is still missing after the 2026-12-14 offline fix, the
+bounded real-route checks, and the first completed new-runner route. None of
+these gaps was papered over with a placeholder score. The public checkout was
+not connected to the private paper archive; one AutoResearchClaw × PsyDefDetect
+route was started first on a local provider and then on the Bianxie endpoint,
+two additional route smokes were attempted (AutoResearchClaw × ARC-WBE-2026 and
+EvoScientist × PsyDefDetect), and the PsyDefDetect route later completed and was
+independently scored.
 
 **Historical context:** the prior `real_eval` campaigns contain complete runs
 and task scores for all seven frameworks on PsyDefDetect and for several other
 tasks. Those are indexed in
-[`historical-run-index.md`](historical-run-index.md). The gap is the **new
-`rceval-arena` runner**: it has no completed run yet because the rewritten
-adapters did not port the prior handoff/finalizer. Do not confuse the two
-evidence sets.
+[`historical-run-index.md`](historical-run-index.md). Do not confuse them with
+the new run: [`full-run-20261214-autoresearchclaw-psydefdetect.md`](full-run-20261214-autoresearchclaw-psydefdetect.md)
+records one completed `rceval-arena` route, not a historical result.
 
 ## 1. Real execution prerequisites
 
@@ -26,12 +27,17 @@ evidence sets.
 | Authorized model endpoint/key | framework reasoning and any Judge run | all conditions that make API calls | fill local `.env`; never commit it |
 | Authorized budget | real runs and process reviews cost money | every real attempt; costs are left blank when unavailable | explicit owner approval |
 
-No real run completed and no formal score or process review was produced. The
-matrix reports 140 enumerable conditions; 1 condition was attempted twice
-(0 completed, 0 scored), and two additional routes were smoke-started
+One real run has completed and one independent formal score was produced:
+AutoResearchClaw × PsyDefDetect, score `0.11975784520844131`,
+`rank_eligible: true`, no process review requested. The matrix still reports 140
+enumerable conditions; 1 condition has a completed new-runner attempt and score,
+1 condition was attempted twice before completion (the earlier attempts are not
+counted as success), and two additional routes were smoke-started
 (AutoResearchClaw × ARC-WBE-2026, EvoScientist × PsyDefDetect). The evidence is
-in `docs/real-start-20261214.md` and
-`docs/bounded-multi-route-20261214.md`; raw run directories remain outside Git.
+in `docs/real-start-20261214.md`,
+`docs/bounded-multi-route-20261214.md`, and
+[`full-run-20261214-autoresearchclaw-psydefdetect.md`](full-run-20261214-autoresearchclaw-psydefdetect.md);
+raw run directories remain outside Git.
 
 ## 2. Model mapping
 
@@ -122,24 +128,24 @@ Two bounded attempts were made on AutoResearchClaw × PsyDefDetect:
   still read and validated separately. Regression tests:
   `tests/test_arena_contracts.py` (2 new tests).
 - AutoResearchClaw writes under `workspace/native-artifacts/`, while the arena
-  contract expects root-level artifacts. This is the
-  `output_subdirectory_risk` flagged by preflight and is **not** fixed by the
-  empty-goal patch. It remains the next completion blocker.
-
-Next action requires an authorized longer run to get past Stage 04 and a
-framework-native root-level finalizer (or an adapter handoff) for the
-subdirectory output. Do not patch an empty file or copy subdirectory artifacts
-into root to force a pass.
+  contract expects root-level artifacts. This was the
+  `output_subdirectory_risk` flagged by preflight. The ported adapter handoff
+  now promotes the framework's own `deliverables/` to the workspace root and
+  was exercised end to end by the completed run; the adapter does not copy or
+  fabricate a score.
 
 ## 5c. Multi-route checks (2026-12-14)
 
 Details and raw-path references: `docs/bounded-multi-route-20261214.md`.
 
-- **AutoResearchClaw PsyDefDetect handoff (ported):** the new adapter now copies
+- **AutoResearchClaw PsyDefDetect handoff (ported):** the new adapter copies
   the pinned framework, applies the prior patches and Stage 8 idea lock, runs
   under an explicit artifact root, promotes `deliverables/` to root, and
-  verifies the idea provenance. A bounded real run reached Stage 01 in 62.0s.
-  A full run through finalization, host scoring, and review is still pending.
+  verifies the idea provenance. The route then completed all 23 stages and
+  received an independent host score (`0.11975784520844131`,
+  `rank_eligible: true`); see
+  [`full-run-20261214-autoresearchclaw-psydefdetect.md`](full-run-20261214-autoresearchclaw-psydefdetect.md).
+  The process review was not requested.
 - **AutoResearchClaw × ARC-WBE-2026:** Stage 01 completed in 70.2s with a
   1,793-byte `goal.md`; the monitor stopped the run while Stage 02 was
   starting. The manifest records `interrupted`; the root-owned `checkpoint.json`
