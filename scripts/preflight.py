@@ -18,7 +18,9 @@ Statuses:
 """
 from __future__ import annotations
 
+import argparse
 import csv
+import hashlib
 import json
 import os
 import platform as platform_module
@@ -219,14 +221,33 @@ def _preflight_reasons(
                     _reason("docker_unavailable", "docker daemon is not reachable")
                 )
             elif "dockerfile" in route:
-                reasons.append(
-                    _reason(
-                        "image_build_required",
-                        "route builds its runtime from an adapter Dockerfile; "
-                        "the image is not assumed to exist.",
-                        blocking=False,
+                recipe = adapter.get("directory", Path(".")) / route["dockerfile"]
+                try:
+                    signature = hashlib.sha256(
+                        recipe.read_bytes() + str(adapter.get("upstream_commit", "")).encode()
+                    ).hexdigest()[:16]
+                    tag = f"rceval-arena/{identifier}:{signature}"
+                except OSError:
+                    tag = None
+                if tag is not None:
+                    inspect = subprocess.run(
+                        ["docker", "image", "inspect", tag],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=30,
                     )
-                )
+                    checks["image_cached"] = inspect.returncode == 0
+                    checks["image_tag"] = tag
+                if tag is None or inspect.returncode != 0:
+                    reasons.append(
+                        _reason(
+                            "image_build_required",
+                            "route builds its runtime from an adapter Dockerfile; "
+                            f"the build tag {tag or '<uncomputable>'} is not present locally.",
+                            blocking=False,
+                        )
+                    )
             elif route.get("image"):
                 inspect = subprocess.run(
                     ["docker", "image", "inspect", route["image"]],
@@ -320,3 +341,99 @@ def preflight(
         "scope": "runtime_probe" if check_runtime else "offline_only",
         "account_verified": False,
     }
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Command-line preflight for community users.
+
+    It never contacts a model provider and never builds or pulls an image. A
+    missing image is reported as ``image_build_required``; a missing dataset is
+    reported as ``dataset_not_prepared``. Only an explicit ``--check-runtime``
+    probes Docker and installed images.
+    """
+    import arena  # Local import keeps arena's top-level preflight import simple.
+
+    parser = argparse.ArgumentParser(
+        description="Check whether selected Arena routes are attemptable before spending money."
+    )
+    parser.add_argument("--topic", default="all", choices=[*arena.TOPICS.keys(), "all"])
+    parser.add_argument("--framework", default="all", help="Built-in framework ID, or 'all'")
+    parser.add_argument("--adapter", type=Path, help="Custom adapter directory")
+    parser.add_argument("--env-file", type=Path, help="Plain model API assignments")
+    parser.add_argument("--model", help="Service model ID when no env file is used")
+    parser.add_argument("--data-dir", type=Path, help="Dataset root to inspect")
+    parser.add_argument("--check-runtime", action="store_true", help="Probe Docker and images")
+    parser.add_argument("--json", action="store_true", help="Emit JSON instead of a table")
+    args = parser.parse_args(argv)
+
+    builtins = arena.load_builtins()
+    if args.adapter:
+        adapters = [arena.load_adapter(args.adapter, builtin=False)]
+    elif args.framework == "all":
+        adapters = list(builtins.values())
+    elif args.framework in builtins:
+        adapters = [builtins[args.framework]]
+    else:
+        parser.error(f"unknown framework {args.framework!r}; use 'all' or see arena.py list")
+    topics = list(arena.TOPICS.values()) if args.topic == "all" else [arena.TOPICS[args.topic]]
+
+    provider: dict[str, str] = {}
+    if args.env_file is not None:
+        if not args.env_file.is_file():
+            parser.error(f"env file not found: {args.env_file}")
+        try:
+            provider = arena.provider_env(args.env_file)
+        except arena.ArenaError:
+            provider = {}
+    else:
+        try:
+            provider = arena.provider_env(None)
+        except arena.ArenaError:
+            provider = {}
+    model = (
+        provider.get("OPENAI_MODEL")
+        or args.model
+        or os.environ.get("OPENAI_MODEL")
+        or "unknown"
+    )
+    data_dir = args.data_dir.resolve() if args.data_dir else None
+
+    rows: list[dict] = []
+    for topic in topics:
+        for adapter in adapters:
+            result = preflight(
+                topic.id,
+                adapter,
+                model=model,
+                provider=provider,
+                check_runtime=args.check_runtime,
+                data_dir=data_dir,
+            )
+            rows.append({
+                "topic": topic.id,
+                "framework": adapter.get("id"),
+                "status": result["status"],
+                "reasons": [
+                    {"code": reason.get("code"), "blocking": reason.get("blocking"),
+                     "message": reason.get("message")}
+                    for reason in result["reasons"]
+                ],
+                "checks": result["checks"],
+                "scope": result["scope"],
+                "account_verified": False,
+            })
+
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+    else:
+        print(f"{'topic':24s} {'framework':20s} {'status':18s} reasons")
+        for row in rows:
+            codes = ", ".join(reason["code"] or "?" for reason in row["reasons"]) or "-"
+            print(f"{row['topic']:24s} {row['framework']:20s} {row['status']:18s} {codes}")
+
+    blocked = {row["status"] for row in rows} & {"blocked", "unsupported"}
+    return 1 if blocked else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

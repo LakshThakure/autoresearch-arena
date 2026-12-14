@@ -53,6 +53,7 @@ docs/announcement.md
 docs/community-reproduction-report.md
 docs/historical-evidence-inventory.md
 docs/metric-system.md
+docs/bounded-multi-route-20261214.md
 docs/model-compatibility-matrix.md
 docs/participant_quickstart.md
 docs/participant_quickstart.zh-CN.md
@@ -158,6 +159,7 @@ templates/submission/golden_tdc_admet_tox/workspace/research_idea.json
 templates/submission/prompt.txt.template
 tests/test_arena.py
 tests/test_arena_contracts.py
+tests/test_preflight_cli.py
 tests/test_adapter_compat.py
 tests/test_autoresearchclaw_patch.py
 tests/test_builtin_adapters.py
