@@ -182,6 +182,7 @@ tests/test_autoresearchclaw_patch.py
 tests/test_autoresearchclaw_handoff.py
 tests/test_autoresearchclaw_legacy.py
 tests/test_autoresearchclaw_launch.py
+tests/test_autoresearchclaw_host_scoring.py
 tests/test_builtin_adapters.py
 tests/test_judge_contracts.py
 tests/test_native_marker.py

@@ -12,5 +12,5 @@ domains:
         classes: 9
         metrics: [macro_f1_positive_1_8]
         api: "json.load(open('/dataset/PsyDefConv.json', encoding='utf-8'))"
-        note: "Use the fixed split at /workspace/automation/psydefdetect_split.json and the local scorer."
+        note: "Use the fixed split at /workspace/automation/psydefdetect_split.json; training rows are labelled and evaluation rows are not. Select on a deterministic holdout from the training ids and leave the official score to the host."
     method_note: "The benchmark host does not prescribe a method. The framework must choose and justify two materially different methods from the installed dependencies."

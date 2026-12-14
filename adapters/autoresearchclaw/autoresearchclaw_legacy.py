@@ -141,6 +141,7 @@ def apply_legacy_patches(workspace: Path) -> None:
             [sys.executable, str(PATCH_ROOT / script), str(workspace)],
             cwd=str(workspace), env=env, check=True,
         )
+    apply_host_scoring_boundary(workspace)
     from topic_init_patch import patch_topic_init
 
     patch_topic_init(workspace / "researchclaw" / "pipeline" / "stage_impls" / "_topic.py")
@@ -314,3 +315,241 @@ def apply_stage8_idea_lock(root: Path) -> bool:
     text = text.replace(marker, LOCK_CODE, 1)
     path.write_text(text, encoding="utf-8")
     return True
+
+def apply_host_scoring_boundary(root: Path) -> None:
+    """Retarget the ported patch from old eval scoring to the Arena host scorer.
+
+    The prior harness mounted evaluation labels and required the generated code
+    to call the local scorer and write ``score.json``. The Arena runner keeps
+    evaluation labels on the host. Rewrite the patched code-generation prompt,
+    delivery markers, and runtime handoff validator so the same pipeline uses a
+    train-internal holdout and leaves the official score to the host.
+    """
+    import re
+
+    root = Path(root)
+    code_generation = root / "researchclaw/pipeline/stage_impls/_code_generation.py"
+    code_agent = root / "researchclaw/pipeline/code_agent.py"
+    execution = root / "researchclaw/pipeline/stage_impls/_execution.py"
+    for path in (code_generation, code_agent, execution):
+        if not path.is_file():
+            raise LegacyPatchError(f"host-scoring boundary target is missing: {path}")
+
+    # 1) Replace the old package/scorer prompt with the host-scoring prompt.
+    text = code_generation.read_text(encoding="utf-8")
+    start = 'if "psydefdetect" in config.research.topic.lower():\n        pkg_hint = ('
+    end = '\n        )\n\n    # --- Compute budget hint ---'
+    i, j = text.find(start), text.find(end)
+    if i < 0 or j < 0:
+        raise LegacyPatchError("AutoResearchClaw package-guidance prompt block not found")
+    new_prompt = '''if "psydefdetect" in config.research.topic.lower():
+        pkg_hint = (
+            "\\nPSYDEFDETECT PACKAGE CONTRACT: Experiment code may use only Python "
+            "standard library, numpy, pandas, and scikit-learn. Do not import "
+            "statsmodels, torch, transformers, or any package outside "
+            "config.experiment.sandbox.allowed_imports. Training rows have labels; "
+            "evaluation rows do not. Fit and select only on train_record_ids; never "
+            "read, require, or assert a label for an eval row. Use a deterministic "
+            "stratified holdout from training ids for selection. The generated "
+            "main.py MUST run exactly two framework-selected conditions, write "
+            "/workspace/predictions.jsonl for every eval id, "
+            "/workspace/experiment_trace.json with internal_validation_score "
+            "values, and /workspace/final_report.md. Do not write "
+            "/workspace/score.json and do not call the local scorer. The trace MUST "
+            "include experiment_id, internal_validation_score, "
+            "selected_experiment_id, framework_native_execution=true, "
+            "consumed_topic_input=true, workspace_trace_root=/workspace, "
+            "prediction_artifact, and provider values read from OPENAI_MODEL and "
+            "OPENAI_BASE_URL. No fallback scorer is allowed.\\n"'''
+    text = text[:i] + new_prompt + text[j:]
+    code_generation.write_text(text, encoding="utf-8")
+
+    # 2) Replace delivery-marker tuples in both validators.
+    markers = (
+        "/workspace/predictions.jsonl",
+        "/workspace/experiment_trace.json",
+        "/workspace/final_report.md",
+        "experiments",
+        "experiment_id",
+        "internal_validation_score",
+        "selected_experiment_id",
+        "framework_native_execution",
+        "consumed_topic_input",
+        "workspace_trace_root",
+        "prediction_artifact",
+        "framework_internal_model",
+        "framework_internal_api_base_url",
+        "OPENAI_MODEL",
+        "OPENAI_BASE_URL",
+    )
+    marker_pattern = re.compile(
+        r"required_delivery_markers = \(\n(?:.*\n)*?\s*\)\n(\s*)missing_delivery_markers"
+    )
+
+    def marker_replacement(match: re.Match) -> str:
+        gap = match.group(1)
+        pad = " " * (len(gap) + 4)
+        lines = ["required_delivery_markers = ("]
+        lines.extend(f'{pad}"{marker}",' for marker in markers)
+        lines.append(f"{gap})")
+        lines.append(f"{gap}missing_delivery_markers")
+        return "\n".join(lines)
+
+    for path in (code_generation, code_agent):
+        text = path.read_text(encoding="utf-8")
+        text, count = marker_pattern.subn(marker_replacement, text, count=1)
+        if count != 1:
+            raise LegacyPatchError(f"delivery-marker tuple not found in {path}")
+        path.write_text(text, encoding="utf-8")
+
+    # 2b) Retarget the remaining AST/scorer checks in both validators.
+    text = code_generation.read_text(encoding="utf-8")
+    sub_start = text.find("            subprocess_runs = [")
+    sub_error = text.find(
+        "missing subprocess.run(..., check=True) scorer call", sub_start
+    )
+    if sub_start < 0 or sub_error < 0:
+        raise LegacyPatchError("code-generation scorer-call AST block not found")
+    sub_end = text.find("                )\n", sub_error)
+    if sub_end < 0:
+        raise LegacyPatchError("code-generation scorer-call AST block end not found")
+    text = text[:sub_start] + text[sub_end + len("                )\n") :]
+    replacements = (
+        (
+            'score_literal = literal_items.get("psydefdetect_score")',
+            'metric_literal = literal_items.get("internal_validation_score")',
+        ),
+        (
+            "if isinstance(score_literal, ast.Constant) and score_literal.value is None:",
+            "if isinstance(metric_literal, ast.Constant) and metric_literal.value is None:",
+        ),
+        (
+            '"psydefdetect_score has a None/null placeholder"',
+            '"internal_validation_score has a None/null placeholder"',
+        ),
+        (
+            '"generated run_psydefdetect_local_score.py shadows the mounted official scorer"',
+            '"generated local scorer script is forbidden; the host computes the official score"',
+        ),
+        (
+            '"PsyDefDetect generated code still substitutes or falls back from the mounted "\n'
+            '                "official scorer: "',
+            '"PsyDefDetect generated code still substitutes or falls back from the host "\n'
+            '                "score: "',
+        ),
+    )
+    for old, new in replacements:
+        if text.count(old) != 1:
+            raise LegacyPatchError(f"code-generation boundary anchor not unique: {old!r}")
+        text = text.replace(old, new, 1)
+    code_generation.write_text(text, encoding="utf-8")
+
+    text = code_agent.read_text(encoding="utf-8")
+    checked_start = text.find("                checked_runs = [")
+    checked_error = text.find(
+        '"[main.py] Missing subprocess.run(..., check=True) official scorer call"',
+        checked_start,
+    )
+    checked_end = text.find('official scorer call"\n                    )\n', checked_error)
+    if checked_start < 0 or checked_error < 0 or checked_end < 0:
+        raise LegacyPatchError("code-agent scorer-call AST block not found")
+    text = (
+        text[:checked_start]
+        + text[checked_end + len('official scorer call"\n                    )\n') :]
+    )
+    replacements = (
+        (
+            'f"[{fname}] PsyDefDetect official scorer must run through "\n'
+            '                        "subprocess.run(..., check=True); importing runpy in any generated "\n'
+            '                        "file is forbidden"',
+            'f"[{fname}] runpy is forbidden in PsyDefDetect generated files"',
+        ),
+        (
+            '"PsyDefDetect framework-owned delivery is incomplete in generated code; "\n'
+            '                    "the executable program itself must invoke the official scorer and write "\n'
+            '                    "all four evaluation-root artifacts. Missing literal markers: "',
+            '"PsyDefDetect framework-owned delivery is incomplete in generated code; "\n'
+            '                    "the executable program must write predictions.jsonl, "\n'
+            '                    "experiment_trace.json, and final_report.md without a local "\n'
+            '                    "scorer. Missing literal markers: "',
+        ),
+        (
+            '"generated run_psydefdetect_local_score.py shadows the mounted official scorer"',
+            '"generated local scorer script is forbidden; the host computes the official score"',
+        ),
+        (
+            '"[main.py] PsyDefDetect framework-owned delivery must call the mounted official "\n'
+            '                    "scorer with complete CLI arguments and use its JSON output without fallback or "\n'
+            '                    "a generated scorer substitute. Forbidden patterns: "',
+            '"[main.py] PsyDefDetect framework-owned delivery must not fall back to or "\n'
+            '                    "substitute host scoring. Forbidden patterns: "',
+        ),
+        (
+            '"[main.py] PsyDefDetect official scorer must run through subprocess.run; "\n'
+            '                        "runpy/in-process execution is forbidden"',
+            '"[main.py] runpy/in-process execution is forbidden in PsyDefDetect generated code"',
+        ),
+        (
+            '"[main.py] Scorer failure must abort the experiment; placeholder/fallback "\n'
+            '                        "score paths are forbidden"',
+            '"[main.py] Placeholder/fallback score paths are forbidden; the host computes "\n'
+            '                        "the official score"',
+        ),
+        (
+            'score_literal = literal_items.get("psydefdetect_score")',
+            'metric_literal = literal_items.get("internal_validation_score")',
+        ),
+        (
+            "if isinstance(score_literal, ast.Constant) and score_literal.value is None:",
+            "if isinstance(metric_literal, ast.Constant) and metric_literal.value is None:",
+        ),
+        (
+            '"[main.py] psydefdetect_score may not be assigned a None/null placeholder"',
+            '"[main.py] internal_validation_score may not be assigned a None/null placeholder"',
+        ),
+    )
+    for old, new in replacements:
+        if text.count(old) != 1:
+            raise LegacyPatchError(f"code-agent boundary anchor not unique: {old!r}")
+        text = text.replace(old, new, 1)
+    code_agent.write_text(text, encoding="utf-8")
+
+    # 3) Replace the runtime score validator with host ownership checks.
+    text = execution.read_text(encoding="utf-8")
+    score_start = text.find("score_payload: dict[str, Any] | None = None")
+    trace_start = text.find("trace_payload: dict", score_start)
+    if score_start < 0 or trace_start < 0:
+        raise LegacyPatchError("runtime score validator block not found")
+    host_check = (
+        'if (workspace_root / "score.json").exists():\n'
+        '            handoff_errors.append(\n'
+        '                "root score.json is host-owned and must not be written by the framework"\n'
+        '            )\n\n        '
+    )
+    text = text[:score_start] + host_check + text[trace_start:]
+
+    metric_start = text.find('metric_value = item.get("psydefdetect_score")')
+    selected_start = text.find("if isinstance(score_value, (int, float))", metric_start)
+    if metric_start < 0 or selected_start < 0:
+        raise LegacyPatchError("runtime per-experiment score block not found")
+    new_metric = (
+        'metric_value = item.get("internal_validation_score")\n'
+        '                    if not isinstance(metric_value, (int, float)) or isinstance(metric_value, bool):\n'
+        '                        handoff_errors.append(\n'
+        '                            f"experiment {item.get(\'experiment_id\')!r} lacks numeric internal_validation_score"\n'
+        '                        )\n                '
+    )
+    text = text[:metric_start] + new_metric + text[selected_start:]
+    while True:
+        selected_start = text.find("if isinstance(score_value, (int, float))", metric_start)
+        if selected_start < 0:
+            break
+        selected_end = text.find(
+            '(stage_dir / "psydefdetect_handoff_validation.json")', selected_start
+        )
+        if selected_end < 0:
+            raise LegacyPatchError("runtime selected-score block end not found")
+        text = text[:selected_start] + text[selected_end:]
+    if "score_value" in text:
+        raise LegacyPatchError("runtime score_value reference remains after host-scoring rewrite")
+    execution.write_text(text, encoding="utf-8")
