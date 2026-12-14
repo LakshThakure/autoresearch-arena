@@ -51,6 +51,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timezone
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -307,7 +308,11 @@ def main() -> int:
     ap.add_argument("--agent-config", help="opencode.json for the agent provider")
     ap.add_argument("--image", default="replace-me-image:runtime")
     ap.add_argument("--model", default=orch.DEFAULT_MODEL, help="model for the single-call dims")
-    ap.add_argument("--dims", nargs="+", choices=orch.DIMENSIONS, default=list(orch.DIMENSIONS))
+    ap.add_argument("--dims", nargs="+", choices=orch.DIMENSIONS,
+                    default=list(orch.DEFAULT_DIMENSIONS),
+                    help="default: the paper's six dimensions; cc is extra")
+    ap.add_argument("--output", help="review JSON path (default: <run>/process_review.json)")
+    ap.add_argument("--overwrite", action="store_true", help="replace an existing review")
     ap.add_argument("--timeout", type=int, default=2400, help="per-agent-run timeout, seconds")
     ap.add_argument("--dry-run", action="store_true",
                     help="build the sandbox and prompts, print what would run, do nothing else")
@@ -345,10 +350,23 @@ def main() -> int:
         return 0
 
     scores: dict = {}
+    skipped: dict = {}
+    artifacts = orch.load_artifacts(str(run_dir))
     if llm_dims:
         # 复用编排器的取产物/构造提示词/调用逻辑，保证与单次路径完全一致
-        artifacts = orch.load_artifacts(str(run_dir))
         for dim in llm_dims:
+            missing = [
+                name for name in orch.REQUIRED_ARTIFACTS.get(dim, [])
+                if not artifacts[name].get("readable", artifacts[name]["size"] > 0)
+            ]
+            if missing:
+                skipped[dim] = ", ".join(missing)
+                scores[dim] = {
+                    "score": None,
+                    "error": f"required artifact missing or unreadable: {', '.join(missing)}",
+                    "evidence_bound": False,
+                }
+                continue
             prompt = orch.build_prompt(orch.load_prompt(dim), artifacts)
             result = orch.call_llm(prompt, model=args.model)
             scores[dim] = result
@@ -361,25 +379,53 @@ def main() -> int:
             scores[dim] = agent_scores[dim]
             print(f"  [agent] {dim}: {agent_scores[dim].get('score', 'ERR')}")
 
-    score_path = run_dir / "score.json"
-    existing = {}
-    if score_path.is_file():
-        try:
-            existing = json.loads(score_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            existing = {}
-    payload = dict(existing)
-    ev = dict(payload.get("evaluation") or {})
-    ev["dimensions"] = {**(ev.get("dimensions") or {}), **scores}
-    ev["judge_mode"] = {
-        "single_call_dims": list(llm_dims),
-        "agent_dims": list(agent_dims),
-        "agent_image": args.image if agent_dims else None,
+    output_path = pathlib.Path(args.output) if args.output else run_dir / "process_review.json"
+    if output_path.exists() and not args.overwrite:
+        print(f"refusing to overwrite an existing review: {output_path}; pass --overwrite",
+              file=sys.stderr)
+        return 2
+    identity = orch.resolve_run_identity(run_dir)
+    evidence = orch.load_score_evidence(run_dir)
+    review = {
+        "schema_version": orch.JUDGE_VERSION,
+        "status": "completed",
+        "run_dir": run_dir.name,
+        "framework": identity.get("framework"),
+        "topic": identity.get("topic"),
+        "model": identity.get("model"),
+        "attempt": {
+            "attempt_id": identity.get("attempt_id") or evidence.get("manifest_attempt_id"),
+            "condition_id": identity.get("condition_id"),
+            "topic": identity.get("topic"),
+            "framework": identity.get("framework"),
+            "model": identity.get("model"),
+            "identity_source": identity.get("identity_source"),
+            "identity_reason": identity.get("identity_reason"),
+        },
+        "scoring_evidence": evidence,
+        "inputs": {
+            "artifact_hashes": orch._artifact_hashes(artifacts),
+            "run_manifest_sha256": orch.sha256_file(run_dir / "run_manifest.json"),
+            "score_artifact_sha256": evidence.get("sha256"),
+        },
+        "evaluation": {
+            "judge_model": args.model,
+            "judge_version": orch.JUDGE_VERSION,
+            "judge_timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "prompt_versions": orch._prompt_versions(list(llm_dims) + list(agent_dims)),
+            "dimensions": scores,
+            "dimensions_skipped": skipped,
+            "judge_mode": {
+                "single_call_dims": list(llm_dims),
+                "agent_dims": list(agent_dims),
+                "agent_image": args.image if agent_dims else None,
+            },
+        },
+        "dimensions": {d: v for d, v in scores.items() if d in orch.DEFAULT_DIMENSIONS},
+        "additional_dimensions": {d: v for d, v in scores.items() if d in orch.EXTRA_DIMENSIONS},
     }
-    payload["evaluation"] = ev
-    score_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-                          encoding="utf-8")
-    print(f"\n写入 {score_path}")
+    orch._write_review(output_path, review)
+    print(f"\n写入 {output_path}")
     shutil.rmtree(workdir, ignore_errors=True)
     return 0
 

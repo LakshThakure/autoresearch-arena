@@ -56,6 +56,7 @@ docs/scorer-contracts.md
 docs/validation-semantics.md
 judge/hybrid_judge.py
 judge/orchestrator.py
+judge/run_identity.py
 judge/prompts/agent_cc.md
 judge/prompts/agent_enum_header.md
 judge/prompts/agent_enum_schema.json
@@ -146,6 +147,7 @@ templates/submission/prompt.txt.template
 tests/test_arena.py
 tests/test_adapter_compat.py
 tests/test_builtin_adapters.py
+tests/test_judge_contracts.py
 tests/test_native_marker.py
 tests/test_public_topic_packages.py
 tests/test_release_safety.py
