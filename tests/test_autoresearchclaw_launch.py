@@ -37,15 +37,19 @@ class LaunchTests(unittest.TestCase):
                 "contract", encoding="utf-8"
             )
             env = self._env(workspace)
+            calls: list[str] = []
             with patch.dict(os.environ, env, clear=True):
                 with patch.object(launch.legacy, "prepare_workspace") as prepare, \
                      patch.object(launch.subprocess, "run") as run, \
                      patch.object(launch.legacy, "verify_idea") as verify, \
                      patch.object(launch.handoff, "promote") as promote:
                     run.return_value = SimpleNamespace(returncode=0)
+                    verify.side_effect = lambda *a, **k: calls.append("verify")
+                    promote.side_effect = lambda *a, **k: calls.append("promote")
                     code = launch.main()
 
             self.assertEqual(code, 0)
+            self.assertEqual(calls, ["promote", "verify"])
             prepare.assert_called_once()
             kwargs = prepare.call_args.kwargs
             self.assertEqual(kwargs["topic"], "psydefdetect")

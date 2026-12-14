@@ -71,8 +71,8 @@ def _run_psydefdetect(workspace: Path, objective: str, name: str) -> int:
     ], cwd=str(workspace), env=env)
     if completed.returncode:
         return completed.returncode
-    legacy.verify_idea(workspace)
     handoff.promote(name, workspace, artifact_root)
+    legacy.verify_idea(workspace)
     return 0
 
 
