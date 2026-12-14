@@ -52,7 +52,7 @@ This is an **experimental** benchmark. One route has completed in the new
 - **AutoResearchClaw × PsyDefDetect** completed all 23 stages, promoted its root
   contract artifacts through the ported handoff, and received an independent
   host score with `rank_eligible: true`; see
-  [`full-run-20261214-autoresearchclaw-psydefdetect.md`](full-run-20261214-autoresearchclaw-psydefdetect.md).
+  [`autoresearchclaw-psydefdetect-evidence-20261214.md`](autoresearchclaw-psydefdetect-evidence-20261214.md).
   The score is new-run evidence, not a paper value, and no process review was
   requested;
 - AutoResearchClaw × ARC-WBE-2026 reached Stage 01 before the bounded monitor

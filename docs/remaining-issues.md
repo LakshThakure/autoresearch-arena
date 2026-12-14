@@ -13,7 +13,7 @@ independently scored.
 and task scores for all seven frameworks on PsyDefDetect and for several other
 tasks. Those are indexed in
 [`historical-run-index.md`](historical-run-index.md). Do not confuse them with
-the new run: [`full-run-20261214-autoresearchclaw-psydefdetect.md`](full-run-20261214-autoresearchclaw-psydefdetect.md)
+the new run: [`autoresearchclaw-psydefdetect-evidence-20261214.md`](autoresearchclaw-psydefdetect-evidence-20261214.md)
 records one completed `rceval-arena` route, not a historical result.
 
 ## 1. Real execution prerequisites
@@ -36,7 +36,7 @@ counted as success), and two additional routes were smoke-started
 (AutoResearchClaw × ARC-WBE-2026, EvoScientist × PsyDefDetect). The evidence is
 in `docs/real-start-20261214.md`,
 `docs/bounded-multi-route-20261214.md`, and
-[`full-run-20261214-autoresearchclaw-psydefdetect.md`](full-run-20261214-autoresearchclaw-psydefdetect.md);
+[`autoresearchclaw-psydefdetect-evidence-20261214.md`](autoresearchclaw-psydefdetect-evidence-20261214.md);
 raw run directories remain outside Git.
 
 ## 2. Model mapping
@@ -144,7 +144,7 @@ Details and raw-path references: `docs/bounded-multi-route-20261214.md`.
   verifies the idea provenance. The route then completed all 23 stages and
   received an independent host score (`0.11975784520844131`,
   `rank_eligible: true`); see
-  [`full-run-20261214-autoresearchclaw-psydefdetect.md`](full-run-20261214-autoresearchclaw-psydefdetect.md).
+  [`autoresearchclaw-psydefdetect-evidence-20261214.md`](autoresearchclaw-psydefdetect-evidence-20261214.md).
   The process review was not requested.
 - **AutoResearchClaw × ARC-WBE-2026:** Stage 01 completed in 70.2s with a
   1,793-byte `goal.md`; the monitor stopped the run while Stage 02 was

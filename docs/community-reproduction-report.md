@@ -145,7 +145,7 @@ python3 scripts/build_release.py --out-dir dist --version 0.3.0-rc1
 |---|---|---|
 | **Historical prior campaigns** | **yes** | complete `real_eval` runs and task scores exist for all seven frameworks on PsyDefDetect and for several other tasks; see [`historical-run-index.md`](historical-run-index.md). These are not new arena runs. |
 | **Dry-run success** | yes | 35 routes enumerate; 140 logical conditions enumerate; all are `experimental`/planned |
-| **Real framework start** | **yes, four route starts** | AutoResearchClaw × PsyDefDetect (first attempt failed on an empty `goal.md`; Bianxie follow-up passed Stage 01–03; a later attempt completed all 23 stages), AutoResearchClaw × ARC-WBE-2026 (Stage 01 passed), and an EvoScientist prebuilt-runtime smoke (started, no contract artifacts). See `docs/real-start-20261214.md`, `docs/bounded-multi-route-20261214.md`, and [`full-run-20261214-autoresearchclaw-psydefdetect.md`](full-run-20261214-autoresearchclaw-psydefdetect.md). |
+| **Real framework start** | **yes, four route starts** | AutoResearchClaw × PsyDefDetect (first attempt failed on an empty `goal.md`; Bianxie follow-up passed Stage 01–03; a later attempt completed all 23 stages), AutoResearchClaw × ARC-WBE-2026 (Stage 01 passed), and an EvoScientist prebuilt-runtime smoke (started, no contract artifacts). See `docs/real-start-20261214.md`, `docs/bounded-multi-route-20261214.md`, and [`autoresearchclaw-psydefdetect-evidence-20261214.md`](autoresearchclaw-psydefdetect-evidence-20261214.md). |
 | **Real run success** | **yes, one route completed** | AutoResearchClaw × PsyDefDetect finished 23/23 stages, promoted the root contract artifacts through the handoff, and passed idea verification. One route is not a matrix: the other 34 routes remain untested in the new runner. Token/cost is not recorded. |
 | **Formal scoring success** | **yes, one independent score** | the completed route has `scoring.state = independent_score`, `score_source = host_scorer`, `split = eval`, `rank_eligible = true`, score `0.11975784520844131`; independently recomputed from the prediction file. Process review is `not_requested`. |
 | **Paper result reproduction** | **no** | the new-run score is not a paper value; only table rendering is reproducible, and 125 historical values cannot be recomputed from the public index |
@@ -171,7 +171,7 @@ short:
   (`psydef-full-20261214-r5`) finished 23/23 stages, passed handoff/idea
   verification, and received an independent host score. The score is new-run
   evidence, not a historical or paper value; no process review was requested.
-  See [`full-run-20261214-autoresearchclaw-psydefdetect.md`](full-run-20261214-autoresearchclaw-psydefdetect.md).
+  See [`autoresearchclaw-psydefdetect-evidence-20261214.md`](autoresearchclaw-psydefdetect-evidence-20261214.md).
 - Two additional bounded route checks are recorded in
   [`bounded-multi-route-20261214.md`](bounded-multi-route-20261214.md):
   AutoResearchClaw × ARC-WBE-2026 passed Stage 01; EvoScientist's

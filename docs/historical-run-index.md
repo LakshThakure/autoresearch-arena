@@ -86,7 +86,7 @@ A **complete new-runner attempt** now exists:
 `psydef-full-20261214-r5` finished all 23 stages, passed the handoff and idea
 verification, and received host score `0.11975784520844131` with
 `scoring.state = independent_score` and `rank_eligible = true`. See
-[`full-run-20261214-autoresearchclaw-psydefdetect.md`](full-run-20261214-autoresearchclaw-psydefdetect.md).
+[`autoresearchclaw-psydefdetect-evidence-20261214.md`](autoresearchclaw-psydefdetect-evidence-20261214.md).
 This is new-run evidence, not a historical score, and no process review was
 requested.
 

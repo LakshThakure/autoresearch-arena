@@ -60,7 +60,7 @@ Docker 和本地镜像；此时 Dockerfile 路由通常显示 `image_build_requi
   证据，不是新的 arena 运行；
 - **AutoResearchClaw × PsyDefDetect** 已完成全部 23 个阶段，通过移植后的
   handoff 提升根级契约产物，并获得独立主机评分（`rank_eligible: true`）；见
-  [`full-run-20261214-autoresearchclaw-psydefdetect.md`](full-run-20261214-autoresearchclaw-psydefdetect.md)。
+  [`autoresearchclaw-psydefdetect-evidence-20261214.md`](autoresearchclaw-psydefdetect-evidence-20261214.md)。
   该分数是新运行证据，不是论文数值，且未请求 process review；
 - AutoResearchClaw × ARC-WBE-2026 到过 Stage 01，随后被有界监控停止；
 - MountainCar 被损坏的数据集软链阻塞，TDC 被过期的派生 manifest 阻塞，
