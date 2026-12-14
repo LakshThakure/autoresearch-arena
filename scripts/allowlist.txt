@@ -55,6 +55,7 @@ docs/metric-system.md
 docs/model-compatibility-matrix.md
 docs/participant_quickstart.md
 docs/participant_quickstart.zh-CN.md
+docs/real-start-20261214.md
 docs/release-draft.md
 docs/remaining-issues.md
 docs/rules.md

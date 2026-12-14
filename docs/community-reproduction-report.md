@@ -144,7 +144,8 @@ python3 scripts/build_release.py --out-dir dist --version 0.3.0-rc1
 | level | achieved here | evidence |
 |---|---|---|
 | **Dry-run success** | yes | 35 routes enumerate; 140 logical conditions enumerate; all are `experimental`/planned |
-| **Real run success** | **no** | no Docker, dataset download, GPU, or authorized model budget in this environment; 0 routes executed |
+| **Real framework start** | **yes, one route** | AutoResearchClaw × PsyDefDetect started in Docker; the native process reached Stage 01/23 and failed on an empty `goal.md` after 29.9s (see `docs/real-start-20261214.md`) |
+| **Real run success** | **no** | 1 route started, 0 completed; no formal score; no batch; token/cost unavailable |
 | **Formal scoring success** | **no** | 0 host scores produced; 0 independent scores; 0 rank-eligible results |
 | **Paper result reproduction** | **no** | only table rendering is reproducible; 125 historical values cannot be recomputed from the public index |
 
@@ -158,7 +159,12 @@ See [`remaining-issues.md`](remaining-issues.md) and
 [`historical-evidence-inventory.md`](historical-evidence-inventory.md). In
 short:
 
-- No real Docker/GPU/model run was performed or authorized.
+- One bounded real startup attempt was made (AutoResearchClaw × PsyDefDetect); it
+  failed at Stage 01 and produced no completed run or score. No batch was started.
+- Real-run findings: AutoResearchClaw writes under `workspace/native-artifacts/`
+  instead of the contract's root paths, and Stage 01 emitted an empty `goal.md`.
+  These require a framework-side fix or an authorized follow-up; the runner must
+  not patch the files.
 - The four historical display labels have no authorized service-model mapping;
   AI-Scientist-v2 additionally requires a vision-capable model on its native
   allowlist.

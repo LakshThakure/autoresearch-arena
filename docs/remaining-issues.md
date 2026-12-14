@@ -1,8 +1,11 @@
 # Remaining issues and required materials
 
-This file lists what is still missing after the 2026-12-14 offline fix. None of
-these gaps was papered over with a placeholder score. The public checkout was
-not connected to the private paper archive, Docker, a GPU, or a paid model API.
+This file lists what is still missing after the 2026-12-14 offline fix and the
+one bounded real-start attempt. None of these gaps was papered over with a
+placeholder score. The public checkout was not connected to the private paper
+archive; one AutoResearchClaw × PsyDefDetect route was started on the available
+Docker/GPU host with the locally configured service model and failed at Stage 01.
+No completed run, formal score, or process review exists.
 
 ## 1. Real execution prerequisites
 
@@ -15,8 +18,10 @@ not connected to the private paper archive, Docker, a GPU, or a paid model API.
 | Authorized model endpoint/key | framework reasoning and any Judge run | all conditions that make API calls | fill local `.env`; never commit it |
 | Authorized budget | real runs and process reviews cost money | every real attempt; costs are left blank when unavailable | explicit owner approval |
 
-No real run, formal score, or process review was produced in this work. The
-matrix reports 140 enumerable conditions and 0 attempted.
+No real run completed and no formal score or process review was produced. The
+matrix reports 140 enumerable conditions; 1 condition was attempted (0 completed,
+0 scored). The real-start evidence is in `docs/real-start-20261214.md`; raw run
+directories remain outside Git.
 
 ## 2. Model mapping
 
@@ -83,6 +88,26 @@ equivalent is required.
 - The candidate bundle contains the public surface, not historical private runs.
   Do not add private archives, credentials, unreviewed run directories, or raw
   conversations.
+
+## 5b. Real-run findings (2026-12-14)
+
+One bounded startup attempt was made on AutoResearchClaw × PsyDefDetect:
+
+- The native process started and the framework's own model preflight reported
+  the configured service model as responding.
+- Stage 01/23 failed after 29.9s with `Missing or empty output: goal.md`; the
+  `goal.md` file is zero bytes and `pipeline_summary.json` records
+  `stages_failed=1`.
+- AutoResearchClaw writes under `workspace/native-artifacts/`, while the arena
+  contract expects root-level artifacts. This is the
+  `output_subdirectory_risk` flagged by preflight.
+- The runner recorded `execution.state=failed` and `scoring.state=not_run`; no
+  score, trace, predictions, or review exists.
+
+Next action requires either an AutoResearchClaw-side fix for the empty
+`goal.md` and root-level finalization, or an authorized follow-up run after
+those changes. Do not patch the empty file or copy subdirectory artifacts into
+root to force a pass.
 
 ## 6. Known verification limits
 

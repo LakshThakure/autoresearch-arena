@@ -57,7 +57,9 @@ end-to-end research run.
 
 ## Known limitations
 
-- No real Docker/GPU/model run was performed for this candidate.
+- One bounded real-start attempt was made (AutoResearchClaw × PsyDefDetect); it
+  failed at Stage 01 with an empty `goal.md`, so there is no completed real run
+  or formal score for this candidate.
 - No historical score was recomputed; only table rendering is reproducible.
 - The private paper snapshot root is not included.
 - ARIS is x86_64-only; AI-Scientist-v2's native model allowlist remains in force.
