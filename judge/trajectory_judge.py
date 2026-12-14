@@ -173,6 +173,14 @@ def assess_trajectory_ordinal(
         "basis": "judge_ordinal", "is_performance_measurement": False,
         "n_experiments": len(evidence),
     }
+    try:
+        from run_identity import resolve_run_identity  # noqa: PLC0415
+        identity = resolve_run_identity(run_dir)
+        record.update({"framework": identity.get("framework"), "model": identity.get("model"),
+                       "attempt_id": identity.get("attempt_id"),
+                       "identity_source": identity.get("identity_source")})
+    except Exception:  # noqa: BLE001
+        record.update({"framework": None, "model": None, "identity_source": "insufficient"})
     if len(evidence) < 2:
         # 单点/空轨迹没有可比对象 —— 按要求记**显式原因**，不硬造
         _null_metrics(record)

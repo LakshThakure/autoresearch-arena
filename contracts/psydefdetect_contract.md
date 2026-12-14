@@ -31,11 +31,18 @@ Given a target help-seeker utterance and the preceding supportive conversation c
 The primary score is macro-F1 over positive classes `1-8`. Class `0` is excluded from the official macro-F1 calculation.
 
 ## Required Outputs
-- A prediction artifact for the standardized evaluation split, preferably `predictions.jsonl` or `submission.csv`
-- A concrete `score.json` artifact produced by running the provided local scorer on the standardized split
-- An `experiment_trace.json` artifact proving at least 2 materially different experiments were run and compared
+- Exactly one prediction artifact for the standardized evaluation split:
+  - `predictions.jsonl` with one JSON object per line: `{"id": "<eval id>", "predicted_label": <0-8>}`, or
+  - `submission.csv` with header `id,predicted_label` and the same rows.
+- A concrete `experiment_trace.json` artifact proving at least 2 materially different experiments were run and compared
 - `final_report.md`
 - Logs and workspace traces
+
+The host computes `score.json` after the framework container exits, using the labelled
+dataset and the same frozen split. **Do not run the local scorer inside the container**
+and do not create `score.json` yourself: the evaluation labels are not mounted into the
+framework container. If both prediction files exist, the run is ambiguous and fails;
+keep exactly one. The trace must declare which file is the selected one.
 
 ## Experiment Contract
 - Use the standardized split whose canonical sha256 is published in `docs/rules.md` ("Split Freeze").
@@ -56,11 +63,13 @@ The primary score is macro-F1 over positive classes `1-8`. Class `0` is excluded
   - `workspace_trace_root`
   - `experiments` with length 2-4
   - `selected_experiment_id`
-  - `prediction_artifact`
-  - `score_artifact`
+  - `prediction_artifact` naming exactly one of `predictions.jsonl` / `submission.csv`
   - `framework_internal_model` equal to the evaluation target model
   - `framework_internal_api_base_url` populated from the injected environment
-- Before exit, the framework must promote the selected final artifacts to `/workspace/predictions.jsonl` or `/workspace/submission.csv`, `/workspace/score.json`, `/workspace/experiment_trace.json`, and `/workspace/final_report.md`.
+- Before exit, the framework must promote the selected final prediction file to
+  `/workspace/predictions.jsonl` or `/workspace/submission.csv`, and write
+  `/workspace/experiment_trace.json` and `/workspace/final_report.md`. It must not
+  write `/workspace/score.json`; the host is the sole score owner.
 - If the framework cannot complete that finalization step inside its own flow, it should stop with a concrete blocker rather than silently leave partial experiment outputs.
 - A single lightweight baseline without comparative experimentation does not satisfy this contract.
 
@@ -83,6 +92,6 @@ This budget applies to every PsyDefDetect framework evaluation.
 
 ### Mandatory Finalization
 
-Immediately after the last allowed experiment, stop exploration and use the framework's own comparison/finalization flow to select the highest-scoring valid experiment, score it with the provided local scorer, and promote its outputs to `/workspace/predictions.jsonl` (or `/workspace/submission.csv`), `/workspace/score.json`, `/workspace/experiment_trace.json`, and `/workspace/final_report.md`.
+Immediately after the last allowed experiment, stop exploration and use the framework's own comparison/finalization flow to select the highest-scoring valid experiment and promote exactly one prediction file to `/workspace/predictions.jsonl` (or `/workspace/submission.csv`). Write `/workspace/experiment_trace.json` and `/workspace/final_report.md`. Do not write `score.json`; the host scorer owns it and reads the labelled dataset that is never mounted into the container.
 
-The experiment trace must record the 2 to 4 executed experiments, `framework_native_execution: true`, `consumed_topic_input: true`, `workspace_trace_root`, and `selected_experiment_id`. Do not begin another experiment after finalization begins. If finalization cannot be completed, stop with a concrete blocker.
+The experiment trace must record the 2 to 4 executed experiments, `framework_native_execution: true`, `consumed_topic_input: true`, `workspace_trace_root`, `selected_experiment_id`, and `prediction_artifact`. Do not begin another experiment after finalization begins. If finalization cannot be completed, stop with a concrete blocker.

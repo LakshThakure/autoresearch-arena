@@ -207,12 +207,17 @@ def extract_score_payload(search_root: Path) -> tuple[Path | None, dict | None]:
 
 def infer_split_name(dataset_root: Path) -> str | None:
     name = dataset_root.name
-    if name in {"mini", "full"}:
+    if name in {"mini", "full", "visible-validation", "scoring"}:
         return name
     if name == "arc-whestbench-full":
         return "full"
     if name == "arc-whestbench-mini":
         return "mini"
+    metadata = dataset_root / "metadata.json"
+    if metadata.is_file():
+        payload = read_json(metadata)
+        if isinstance(payload, dict) and isinstance(payload.get("split"), str):
+            return payload["split"]
     manifest = dataset_root / MANIFEST_NAME
     if manifest.exists():
         payload = read_json(manifest)
@@ -221,6 +226,21 @@ def infer_split_name(dataset_root: Path) -> str | None:
             if isinstance(splits, dict) and len(splits) == 1:
                 return next(iter(splits.keys()))
     return None
+
+
+def dataset_provenance(dataset_root: Path) -> dict[str, object]:
+    """Identify which frozen partition a scorer invocation actually read."""
+    resolved = dataset_root.resolve()
+    metadata = resolved / "metadata.json"
+    digest = None
+    if metadata.is_file():
+        digest = hashlib.sha256(metadata.read_bytes()).hexdigest()
+    return {
+        "dataset_root": str(resolved),
+        "partition": infer_split_name(resolved),
+        "metadata_sha256": digest,
+        "labels_exposed_to_framework": infer_split_name(resolved) == "visible-validation",
+    }
 
 
 def find_manifest_root(dataset_root: Path) -> Path | None:
@@ -364,11 +384,15 @@ def run_whest(
     return None, None
 
 
-def write_normalized_score(output_score: Path, artifact_path: Path, payload: dict) -> None:
+def write_normalized_score(output_score: Path, artifact_path: Path, payload: dict,
+                           provenance: dict[str, object] | None = None) -> None:
     normalized = {
         "score": float(payload["score"]),
         "score_source": payload.get("score_source", "local_official_eval"),
         "score_artifact": str(artifact_path),
+        "dataset_partition": (provenance or {}).get("partition"),
+        "dataset_root": (provenance or {}).get("dataset_root"),
+        "dataset_metadata_sha256": (provenance or {}).get("metadata_sha256"),
     }
     output_score.parent.mkdir(parents=True, exist_ok=True)
     output_score.write_text(
@@ -527,7 +551,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         if artifact_path is not None and payload is not None:
             payload["score_source"] = "official_adapter_whest_run"
-            write_normalized_score(args.output_score, artifact_path, payload)
+            write_normalized_score(
+                args.output_score, artifact_path, payload,
+                dataset_provenance(resolve_dataset_root(args.dataset_root)),
+            )
             return 0
 
     raise RuntimeError("official adapter execution did not produce a real official score")

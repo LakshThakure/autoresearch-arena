@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,11 +51,36 @@ FIELD_WHITELIST: dict[str, tuple[str, ...]] = {
         "result.adjusted_final_layer_score",
         "official_score.adjusted_final_layer_score",
     ),
+    # These two tasks intentionally have no ready normalization anchor. The
+    # raw series is still extracted and b0/bT stay null with an explicit reason.
+    "mountaincar": (
+        "validation_metrics.reward_mean",
+        "reward_mean",
+        "Reward Mean",
+        "score_summary.reward_mean",
+    ),
+    "babylm": (
+        "validation_metrics.word_level_validation_perplexity",
+        "word_level_validation_perplexity",
+        "validation_perplexity",
+        "score_summary.validation_perplexity",
+    ),
 }
 
 OFFICIAL_SCORE_KEY = {
     "arc": "score",
     "psydef": "psydefdetect_score", "tdc": "main_score",
+    "mountaincar": "score", "babylm": "score",
+}
+
+LOWER_BETTER = {"arc", "babylm"}
+
+_TOPIC_FAMILIES = {
+    "arc_wbe_2026": "arc", "arc": "arc",
+    "psydefdetect": "psydef", "psydef": "psydef",
+    "tdc_admet_tox": "tdc", "tdc": "tdc",
+    "mountaincar_continuous": "mountaincar", "mountaincar": "mountaincar",
+    "babylm": "babylm",
 }
 
 # approach 描述字段，按历史覆盖率排序（ED 的确定性抽取部分）。
@@ -123,11 +149,11 @@ def normalize_score(raw: float, anchor: dict) -> tuple[float | None, bool]:
     """
     if anchor.get("status") != "ready":
         raise PendingAnchorError(
-            f"锚点未就绪（status={anchor.get('status')!r}）：{anchor.get('source', '')}"
+            f"anchor not ready (status={anchor.get('status')!r}): {anchor.get('source', '')}"
         )
     worst, best = anchor["worst"], anchor["best"]
     if worst is None or best is None:
-        raise PendingAnchorError("锚点的 worst/best 为空")
+        raise PendingAnchorError("anchor worst/best is empty")
     if worst == best:
         raise ValueError("锚点的 worst 与 best 相同，无法归一化")
 
@@ -173,6 +199,37 @@ def iter_manifests(run_dir: Path) -> list[Path]:
 
 
 def detect_topic(run_dir: Path) -> str | None:
+    # Structured evidence first: never infer a task from a hyphenated name
+    # when the runner recorded it explicitly.
+    for candidate in (run_dir / "run_manifest.json", run_dir / "workspace" / "run_manifest.json"):
+        try:
+            payload = json.loads(candidate.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        if isinstance(payload, dict):
+            topic = payload.get("topic")
+            if not isinstance(topic, str):
+                condition = payload.get("condition")
+                topic = condition.get("topic") if isinstance(condition, dict) else None
+            if isinstance(topic, str) and topic in _TOPIC_FAMILIES:
+                return _TOPIC_FAMILIES[topic]
+    summary = run_dir.parent / "summary.json"
+    try:
+        rows = json.loads(summary.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        rows = []
+    if isinstance(rows, list):
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            directory = row.get("directory")
+            if not isinstance(directory, str):
+                continue
+            if Path(directory).resolve() != run_dir.resolve() and Path(directory).name != run_dir.name:
+                continue
+            topic = row.get("topic")
+            if isinstance(topic, str) and topic in _TOPIC_FAMILIES:
+                return _TOPIC_FAMILIES[topic]
     for manifest in iter_manifests(run_dir):
         try:
             payload = json.loads(manifest.read_text(encoding="utf-8"))
@@ -343,21 +400,84 @@ def compute_curve(points: list[Point], direction: int) -> dict[str, object]:
     }
 
 
-def load_official_final(run_dir: Path, topic: str) -> tuple[float | None, str | None]:
+def _score_from_payload(payload: object, topic: str) -> float | None:
     key = OFFICIAL_SCORE_KEY.get(topic)
-    if not key:
-        return None, None
-    for candidate in (run_dir / "workspace" / "score.json", run_dir / "score.json"):
-        if not candidate.is_file():
-            continue
+    if not isinstance(payload, dict) or not key:
+        return None
+    value = payload.get(key)
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value)):
+        return float(value)
+    return None
+
+
+def _formal_score(manifest_scoring: dict, path: Path, payload: object, topic: str) -> tuple[float | None, str | None]:
+    split = manifest_scoring.get("split")
+    source = manifest_scoring.get("score_source") or (
+        payload.get("score_source") if isinstance(payload, dict) else None
+    )
+    if split in {"validation", "visible-validation"}:
+        return None, f"non-formal split: {split}"
+    if source == "framework_self_reported":
+        return None, "framework self-report is not a formal task score"
+    return _score_from_payload(payload, topic), source
+
+
+def load_official_final(run_dir: Path, topic: str) -> tuple[float | None, str | None]:
+    """Return the formal final score declared for THIS attempt.
+
+    A validation-only result, a framework self-report, or a framework-authored
+    score.json without host provenance is not an official final. Legacy layouts
+    remain readable but are never promoted across protocols.
+    """
+    manifest = {}
+    for candidate in (run_dir / "run_manifest.json", run_dir / "workspace" / "run_manifest.json"):
         try:
             payload = json.loads(candidate.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
+        except (OSError, ValueError):
             continue
         if isinstance(payload, dict):
-            value = scalar(payload.get(key))
-            if value is not None:
-                return value, str(payload.get("score_source") or payload.get("source") or "unknown")
+            manifest = payload
+            break
+    scoring = manifest.get("scoring") if isinstance(manifest.get("scoring"), dict) else {}
+    if scoring:
+        state = scoring.get("state")
+        if state not in {"independent_score", "framework_self_reported"}:
+            return None, f"manifest scoring.state={state!r}"
+        declared = scoring.get("score_path") or scoring.get("path")
+        if isinstance(declared, str) and declared:
+            candidate = Path(declared)
+            path = candidate if candidate.is_absolute() else run_dir / candidate
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return None, "declared score artifact is missing or unreadable"
+            return _formal_score(scoring, path, payload, topic)
+        return None, "manifest declares a score but no score_path"
+
+    for path in (run_dir / "local_metrics.json", run_dir / "workspace" / "score.json",
+                 run_dir / "score.json"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        source = payload.get("score_source")
+        split = payload.get("split") or payload.get("scope")
+        if split in {"validation", "visible-validation"}:
+            continue
+        if source == "framework_self_reported":
+            continue
+        if path.name == "score.json" and source not in {
+            "host_hidden_test_labels", "host_scorer", "official_adapter_whest_run",
+            "official_evaluate_py", "local_official_eval",
+        }:
+            continue
+        value = _score_from_payload(payload, topic)
+        if value is not None:
+            return value, str(source or "legacy_score")
     return None, None
 
 
@@ -376,6 +496,18 @@ def analyze_run(run_dir: Path, topic: str | None = None, anchors: dict | None = 
     """一个 run 的完整轨迹指标记录（含归一化）。"""
     topic = topic or detect_topic(run_dir)
     record: dict[str, object] = {"run_dir": run_dir.name, "topic": topic}
+    try:
+        from run_identity import resolve_run_identity  # noqa: PLC0415
+        identity = resolve_run_identity(run_dir)
+        record.update({
+            "framework": identity.get("framework"),
+            "model": identity.get("model"),
+            "attempt_id": identity.get("attempt_id"),
+            "identity_source": identity.get("identity_source"),
+            "identity_reason": identity.get("identity_reason"),
+        })
+    except Exception:  # noqa: BLE001
+        record.update({"framework": None, "model": None, "identity_source": "insufficient"})
     if topic not in FIELD_WHITELIST:
         record["error"] = "unknown_topic"
         return record
@@ -397,7 +529,7 @@ def analyze_run(run_dir: Path, topic: str | None = None, anchors: dict | None = 
                        "b0": None, "bT": None, "aup": None, "ur": None})
         return record
 
-    direction = 1 if topic != "arc" else -1
+    direction = -1 if topic in LOWER_BETTER else 1
     record["direction"] = "higher_better" if direction > 0 else "lower_better"
     record["basis"] = "trace_metric"
     record["metric_field"] = metric_field
@@ -414,11 +546,12 @@ def analyze_run(run_dir: Path, topic: str | None = None, anchors: dict | None = 
         record["b0"] = b0_norm
         record["bT"] = bT_norm
         record["out_of_anchor"] = {"b0": b0_oor, "bT": bT_oor}
-    except PendingAnchorError as exc:
-        if strict_anchors:
-            raise
+    except (PendingAnchorError, ValueError) as exc:
+        # No ready anchor is not a number: keep the raw trajectory and state
+        # exactly why normalization is unavailable. Never substitute zero.
         record["b0"] = record["bT"] = None
         record["anchor_error"] = str(exc)
+        record["anchor_status"] = anchor.get("status", "missing")
 
     official, source = load_official_final(run_dir, topic)
     record["official_final"] = official

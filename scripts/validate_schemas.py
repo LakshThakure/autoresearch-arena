@@ -3,8 +3,9 @@
 
 Implements the small, self-contained subset of JSON Schema (draft 2020-12)
 that the schemas under schemas/ actually use: type, const, enum, pattern,
-minLength / minimum / maximum / minItems / maxItems / uniqueItems, required,
-properties / additionalProperties, items (single schema) and local $ref into
+minLength / minimum / maximum / minItems / maxItems / uniqueItems,
+minProperties, required, properties / additionalProperties (boolean or
+schema), propertyNames, items (single schema), anyOf and local $ref into
 "$defs". No third-party dependency (CONTRIBUTING.md — glue stays stdlib).
 
 Usage:
@@ -54,6 +55,16 @@ def collect_errors(instance: object, schema: object, path: str, defs: dict) -> l
         errors.extend(collect_errors(instance, resolved, path, defs))
         return errors
 
+    if "anyOf" in schema:
+        branches = schema["anyOf"]
+        if not isinstance(branches, list) or not branches:
+            errors.append(f"{path}: invalid anyOf")
+        else:
+            branch_errors = [collect_errors(instance, branch, path, defs) for branch in branches]
+            if all(branch_errors):
+                detail = " | ".join("; ".join(item for item in branch) for branch in branch_errors)
+                errors.append(f"{path}: does not match any allowed shape ({detail})")
+
     schema_type = schema.get("type")
     if schema_type is not None:
         if not matches_type(instance, schema_type):
@@ -91,15 +102,27 @@ def collect_errors(instance: object, schema: object, path: str, defs: dict) -> l
 
     if isinstance(instance, dict):
         properties = schema.get("properties")
+        additional = schema.get("additionalProperties")
         if isinstance(properties, dict):
             for key, value in instance.items():
                 subschema = properties.get(key)
                 if subschema is not None:
                     errors.extend(collect_errors(value, subschema, f"{path}.{key}", defs))
+                elif isinstance(additional, dict):
+                    errors.extend(collect_errors(value, additional, f"{path}.{key}", defs))
+        elif isinstance(additional, dict):
+            for key, value in instance.items():
+                errors.extend(collect_errors(value, additional, f"{path}.{key}", defs))
+        name_schema = schema.get("propertyNames")
+        if isinstance(name_schema, dict):
+            for key in instance:
+                errors.extend(collect_errors(key, name_schema, f"{path}.<key>", defs))
         for key in schema.get("required", []):
             if key not in instance:
                 errors.append(f"{path}: missing required property {key!r}")
-        if schema.get("additionalProperties") is False and properties is not None:
+        if "minProperties" in schema and len(instance) < schema["minProperties"]:
+            errors.append(f"{path}: fewer than {schema['minProperties']} properties")
+        if additional is False and properties is not None:
             for key in instance:
                 if key not in properties:
                     errors.append(f"{path}: unexpected property {key!r}")
@@ -158,6 +181,10 @@ def main(argv: list[str] | None = None) -> int:
             ("trace", RUNS_SCHEMA, "trace", GOLDEN / "workspace" / "experiment_trace.json"),
             ("environment", RUNS_SCHEMA, "environment", GOLDEN / "workspace" / "environment.json"),
         ]
+        checks.extend(
+            (f"manifest/{path.parent.name}", ADAPTER_SCHEMA, None, path)
+            for path in sorted((ROOT / "adapters").glob("*/adapter.json"))
+        )
     else:
         if args.manifest:
             checks.append(("manifest", ADAPTER_SCHEMA, None, args.manifest))

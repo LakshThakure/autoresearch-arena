@@ -3,8 +3,17 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 from pathlib import Path
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def load_dataset(path: Path) -> list[dict]:
@@ -32,34 +41,63 @@ def load_split_manifest(path: Path) -> dict:
     return payload
 
 
+def _validate_label(value: object, *, where: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 8:
+        raise SystemExit(f"invalid predicted label at {where}: expected an integer 0-8, got {value!r}")
+    return value
+
+
 def load_predictions(path: Path) -> dict[str, int]:
     if path.suffix.lower() == ".jsonl":
         predictions: dict[str, int] = {}
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if not line.strip():
                 continue
-            payload = json.loads(line)
+            try:
+                payload = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise SystemExit(f"invalid JSONL prediction at line {number}: {exc}") from exc
             if not isinstance(payload, dict):
-                continue
+                raise SystemExit(f"prediction at line {number} is not an object")
             item_id = payload.get("id")
-            label = payload.get("predicted_label", payload.get("label"))
-            if isinstance(item_id, str) and isinstance(label, int):
-                predictions[item_id] = label
+            label = _validate_label(
+                payload.get("predicted_label", payload.get("label")), where=f"line {number}"
+            )
+            if not isinstance(item_id, str) or not item_id.strip():
+                raise SystemExit(f"prediction at line {number} has no string id")
+            if item_id in predictions:
+                raise SystemExit(f"duplicate prediction id in {path}: {item_id}")
+            predictions[item_id] = label
+        if not predictions:
+            raise SystemExit(f"prediction artifact has no usable rows: {path}")
         return predictions
 
     if path.suffix.lower() == ".csv":
         predictions = {}
         with path.open("r", encoding="utf-8", newline="") as handle:
             reader = csv.DictReader(handle)
-            for row in reader:
+            fields = set(reader.fieldnames or ())
+            if "id" not in fields or not fields.intersection({"predicted_label", "label"}):
+                raise SystemExit(
+                    f"invalid CSV prediction header for {path}: need id and predicted_label"
+                )
+            for number, row in enumerate(reader, 2):
                 item_id = row.get("id")
-                label_raw = row.get("predicted_label") or row.get("label")
-                if not item_id or label_raw is None:
-                    continue
+                raw = row.get("predicted_label") or row.get("label")
+                if not isinstance(item_id, str) or not item_id.strip():
+                    raise SystemExit(f"prediction at {path} row {number} has no string id")
                 try:
-                    predictions[item_id] = int(label_raw)
-                except ValueError:
-                    continue
+                    label = int(str(raw))
+                except (TypeError, ValueError) as exc:
+                    raise SystemExit(
+                        f"invalid predicted label at {path} row {number}: {raw!r}"
+                    ) from exc
+                _validate_label(label, where=f"{path} row {number}")
+                if item_id in predictions:
+                    raise SystemExit(f"duplicate prediction id in {path}: {item_id}")
+                predictions[item_id] = label
+        if not predictions:
+            raise SystemExit(f"prediction artifact has no usable rows: {path}")
         return predictions
 
     raise SystemExit(f"unsupported prediction artifact: {path}")
@@ -84,7 +122,7 @@ def accuracy(gold: list[int], pred: list[int]) -> float:
     return sum(1 for g, p in zip(gold, pred) if g == p) / len(gold)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Score PsyDefDetect predictions with the standardized split.")
     parser.add_argument("--dataset-root", required=True)
     parser.add_argument("--split-manifest",
@@ -93,7 +131,7 @@ def main() -> int:
                              "sha256 published in docs/rules.md §3.3)")
     parser.add_argument("--predictions", required=True)
     parser.add_argument("--output-score", required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     dataset_root = Path(args.dataset_root).resolve()
     split_manifest = Path(args.split_manifest).resolve()
@@ -115,6 +153,9 @@ def main() -> int:
     missing = sorted(eval_id_set - set(predictions))
     if missing:
         raise SystemExit(f"prediction artifact is missing {len(missing)} eval ids")
+    extra = sorted(set(predictions) - eval_id_set)
+    if extra:
+        raise SystemExit(f"prediction artifact has {len(extra)} ids outside the eval split")
 
     gold = [row["label"] for row in gold_rows]
     pred = [predictions[row["id"]] for row in gold_rows]
@@ -131,6 +172,11 @@ def main() -> int:
         "eval_record_count": len(gold_rows),
         "prediction_artifact": str(prediction_path),
         "split_manifest": str(split_manifest),
+        "artifacts": {
+            "dataset_sha256": sha256_file(dataset_root / "PsyDefConv.json"),
+            "split_sha256": sha256_file(split_manifest),
+            "predictions_sha256": sha256_file(prediction_path),
+        },
     }
     output_score.parent.mkdir(parents=True, exist_ok=True)
     output_score.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

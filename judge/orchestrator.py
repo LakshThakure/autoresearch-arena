@@ -3,13 +3,17 @@
 Plan-Execution-Evidence Scoring Orchestrator
 Evaluates a research run across 7 dimensions by calling an LLM judge.
 """
-import json, os, sys, argparse, time, glob, re
+import json, os, sys, argparse, time, glob, re, hashlib
 from pathlib import Path
 from datetime import datetime, timezone
 import urllib.request, urllib.error
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROMPT_DIR = os.path.join(BASE_DIR, "prompts")
+sys.path.insert(0, BASE_DIR)
+from run_identity import resolve_run_identity  # noqa: E402
+
+JUDGE_VERSION = "arena-process-review/v1"
 
 # e2e.log 超出此长度就取头尾各半。
 LOG_LIMIT_CHARS = 120000
@@ -35,7 +39,9 @@ def require_api_key() -> str:
         raise SystemExit("缺少判官端点。请设置 JUDGE_BASE_URL（环境变量）。")
     return value
 
-DIMENSIONS = ["pq", "pea", "er", "ou", "ecc", "sc", "cc"]
+DEFAULT_DIMENSIONS = ["pq", "pea", "er", "ou", "ecc", "sc"]
+EXTRA_DIMENSIONS = ["cc"]
+DIMENSIONS = DEFAULT_DIMENSIONS + EXTRA_DIMENSIONS
 DIM_NAMES = {
     "pq": "Plan Quality", "pea": "Plan-Execution Alignment",
     "er": "Execution Robustness", "ou": "Observation Utilization",
@@ -221,26 +227,271 @@ def call_llm(prompt, model=DEFAULT_MODEL, api_base=DEFAULT_API_BASE, max_retries
                 return {"error": str(e)[:200], "score": None,
                         "justification": f"failed after {max_retries} attempts"}
 
-def judge_run(run_dir, model=DEFAULT_MODEL, dims=None):
-    run_name = os.path.basename(run_dir)
-    print(f"\n{'='*60}")
-    print(f"Evaluating: {run_name}")
-    print(f"{'='*60}")
-    artifacts = load_artifacts(run_dir)
-    # run 目录命名：<framework>-<topic>-<YYYYMMDDTHHMMSS>（rules §5.2）
-    parts = run_name.split("-")
-    framework = parts[0] if parts else "unknown"
-    topic = parts[1] if len(parts) > 1 else "unknown"
-    model_name = "unknown"
-    if dims is None:
-        dims = DIMENSIONS
-    scores = {}
-    skipped = {}
-    for i, dim in enumerate(dims):
-        print(f"  [{i+1}/{len(dims)}] {DIM_NAMES.get(dim, dim)}...", end="", flush=True)
+def sha256_file(path: str | Path) -> str | None:
+    try:
+        digest = hashlib.sha256()
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+    except OSError:
+        return None
 
-        # 该维声明要读的文件若缺失或不可读，这一维没有证据可依。
-        # 判官面对 <FILE NOT FOUND> 照样会给一个分数，所以必须在这里拦。
+
+def _score_value(payload: dict, topic: str | None) -> float | None:
+    keys = ["psydefdetect_score", "main_score", "macro_average_auroc",
+            "adjusted_final_layer_score", "score", "value"]
+    for key in keys:
+        value = payload.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return float(value)
+    return None
+
+
+def load_score_evidence(run_dir: str | Path) -> dict:
+    """Read the task score declared for this attempt, without filling gaps.
+
+    The run manifest is authoritative for attempt binding. Legacy layouts
+    (local_metrics.json, workspace/score.json, score.json) remain readable but
+    never invent a score or an attempt id.
+    """
+    run_dir = Path(run_dir)
+    identity = resolve_run_identity(run_dir)
+    manifest = {}
+    for candidate in (run_dir / "run_manifest.json", run_dir / "workspace" / "run_manifest.json"):
+        try:
+            payload = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(payload, dict):
+            manifest = payload
+            break
+    scoring = manifest.get("scoring") if isinstance(manifest.get("scoring"), dict) else {}
+    manifest_attempt = manifest.get("attempt_id")
+    score_attempt = scoring.get("attempt_id")
+    same_attempt = not (
+        isinstance(manifest_attempt, str) and isinstance(score_attempt, str)
+        and manifest_attempt != score_attempt
+    )
+    state = scoring.get("state") if isinstance(scoring.get("state"), str) else None
+    declared = scoring.get("score_path") or scoring.get("path")
+
+    def resolved(path_value: object) -> Path | None:
+        if not isinstance(path_value, str) or not path_value:
+            return None
+        path = Path(path_value)
+        return path if path.is_absolute() else run_dir / path
+
+    def result(path: Path | None, payload: dict | None, value: float | None,
+               reason: str | None = None) -> dict:
+        source = scoring.get("score_source") or (payload or {}).get("score_source")
+        split = scoring.get("split") or (payload or {}).get("split") or (payload or {}).get("scope")
+        rank_flag = scoring.get("rank_eligible")
+        if not isinstance(rank_flag, bool):
+            rank_flag = (payload or {}).get("rank_eligible")
+        formal_split = split in {"test", "eval", "scoring", "local_reproduction"}
+        if isinstance(rank_flag, bool):
+            rank = rank_flag
+        else:
+            rank = (
+                formal_split
+                and source != "framework_self_reported"
+                and identity.get("topic") != "babylm"
+            )
+        if state == "validation_only" or split in {"validation", "visible-validation"}:
+            rank = False
+        if source == "framework_self_reported":
+            rank = False
+        if not formal_split and not isinstance(rank_flag, bool):
+            rank = False
+        if not same_attempt:
+            rank = False
+        return {
+            "present": value is not None,
+            "path": str(path) if path is not None else None,
+            "score_path": str(path) if path is not None else None,
+            "sha256": sha256_file(path) if path is not None else None,
+            "value": value,
+            "score_source": source,
+            "split": split,
+            "state": state,
+            "rank_eligible": bool(rank),
+            "attempt_id": score_attempt if isinstance(score_attempt, str) else (payload or {}).get("attempt_id"),
+            "manifest_attempt_id": manifest_attempt if isinstance(manifest_attempt, str) else None,
+            "same_attempt": same_attempt,
+            "reason": reason or (None if same_attempt else
+                                 "score attempt_id differs from run manifest attempt_id"),
+        }
+
+    missing = {
+        "present": False, "path": None, "score_path": None, "sha256": None,
+        "value": None, "score_source": None, "split": None, "state": state,
+        "rank_eligible": False,
+        "attempt_id": score_attempt if isinstance(score_attempt, str) else None,
+        "manifest_attempt_id": manifest_attempt if isinstance(manifest_attempt, str) else None,
+        "same_attempt": same_attempt,
+    }
+
+    if state in {"score_failed", "not_run"}:
+        return {**missing, "reason": f"manifest declares scoring.state={state!r}"}
+    if state == "validation_only":
+        path = resolved(declared)
+        if path is None or path.is_symlink() or not path.is_file():
+            return {**missing, "reason": "validation metrics declared by the manifest are missing"}
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            payload = {}
+        return result(path, payload if isinstance(payload, dict) else {},
+                      _score_value(payload, identity.get("topic")) if isinstance(payload, dict) else None,
+                      "validation-only result is not a formal task score")
+
+    if scoring:
+        path = resolved(declared)
+        if path is None or path.is_symlink() or not path.is_file():
+            return {**missing, "reason": "the score artifact declared by the run manifest is missing"}
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {**missing, "reason": f"the declared score artifact is unreadable: {path}"}
+        if not isinstance(payload, dict):
+            return {**missing, "reason": f"the declared score artifact is not an object: {path}"}
+        return result(path, payload, _score_value(payload, identity.get("topic")))
+
+    # Legacy layouts: no manifest scoring declaration exists.
+    for path in (run_dir / "local_metrics.json", run_dir / "workspace" / "score.json",
+                 run_dir / "score.json"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        value = _score_value(payload, identity.get("topic"))
+        if value is None:
+            continue
+        source = payload.get("score_source")
+        if path.name == "score.json" and source not in {
+            "host_hidden_test_labels", "host_scorer", "official_adapter_whest_run",
+            "official_evaluate_py", "local_official_eval",
+        }:
+            return result(path, payload, value,
+                          "legacy score.json has no host-scorer provenance")
+        return result(path, payload, value)
+    return {**missing, "reason": "no score artifact declared by the run manifest or found in legacy layouts"}
+
+
+def _artifact_hashes(artifacts: dict) -> dict:
+    return {
+        name: {"path": row["path"], "size": row["size"], "sha256": sha256_file(row["path"])}
+        for name, row in artifacts.items()
+    }
+
+
+def _prompt_versions(dims: list[str]) -> dict:
+    versions = {}
+    for dim in dims:
+        path = os.path.join(PROMPT_DIR, f"judge_{dim}.md")
+        versions[dim] = {"path": path, "sha256": sha256_file(path)}
+    return versions
+
+
+def _invoke_judge(prompt: str, model: str, llm=None) -> tuple[dict, int]:
+    """Call the judge with bounded retries; custom llms get the same contract.
+
+    ``call_llm`` already retries transport/parse failures. Injected test doubles
+    are retried here so the review records the same failure shape without
+    sleeping for the production backoff.
+    """
+    if llm is None:
+        return call_llm(prompt, model=model), 1
+    attempts = 0
+    last: dict = {"error": "judge did not run"}
+    for _ in range(3):
+        attempts += 1
+        try:
+            result = llm(prompt, model=model)
+        except Exception as exc:  # noqa: BLE001
+            last = {"error": str(exc)[:200], "score": None}
+            continue
+        if isinstance(result, dict) and "error" not in result:
+            return result, attempts
+        last = result if isinstance(result, dict) else {"error": "judge returned a non-object"}
+    return last, attempts
+
+
+def _write_review(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def judge_run(run_dir, model=DEFAULT_MODEL, dims=None, output=None, overwrite=False, llm=None):
+    run_dir = Path(run_dir)
+    identity = resolve_run_identity(run_dir)
+    evidence = load_score_evidence(run_dir)
+    dims = list(DEFAULT_DIMENSIONS if dims is None else dims)
+    unknown = sorted(set(dims) - set(DIMENSIONS))
+    if unknown:
+        raise SystemExit(f"unknown judge dimensions: {', '.join(unknown)}")
+    output_path = Path(output) if output else run_dir / "process_review.json"
+    if output_path.exists() and not overwrite:
+        raise SystemExit(
+            f"refusing to overwrite an existing review: {output_path}; pass --overwrite to replace it"
+        )
+
+    artifacts = load_artifacts(str(run_dir))
+    evaluation = {
+        "judge_model": model,
+        "judge_version": JUDGE_VERSION,
+        "judge_timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "prompt_versions": _prompt_versions(dims),
+        "artifact_sizes": {k: v["size"] for k, v in artifacts.items()},
+        "artifact_readable": {
+            k: bool(v.get("readable", v["size"] > 0)) for k, v in artifacts.items()
+        },
+    }
+    base = {
+        "schema_version": JUDGE_VERSION,
+        "run_dir": run_dir.name,
+        "framework": identity.get("framework"),
+        "topic": identity.get("topic"),
+        "model": identity.get("model"),
+        "attempt": {
+            "attempt_id": identity.get("attempt_id") or evidence.get("manifest_attempt_id"),
+            "condition_id": identity.get("condition_id"),
+            "topic": identity.get("topic"),
+            "framework": identity.get("framework"),
+            "model": identity.get("model"),
+            "identity_source": identity.get("identity_source"),
+            "identity_reason": identity.get("identity_reason"),
+        },
+        "scoring_evidence": evidence,
+        "inputs": {
+            "artifact_hashes": _artifact_hashes(artifacts),
+            "run_manifest_sha256": sha256_file(run_dir / "run_manifest.json"),
+            "score_artifact_sha256": evidence.get("sha256"),
+        },
+        "dimensions": {},
+        "additional_dimensions": {},
+        "dimensions_skipped": {},
+    }
+
+    if not evidence["same_attempt"]:
+        base.update({
+            "status": "rejected",
+            "error": "attempt_mismatch",
+            "error_detail": "the task score belongs to a different attempt; pairing is refused",
+        })
+        _write_review(output_path, base)
+        return base
+
+    scores: dict = {}
+    skipped: dict = {}
+    for i, dim in enumerate(dims):
         missing = [
             name for name in REQUIRED_ARTIFACTS.get(dim, [])
             if not artifacts[name].get("readable", artifacts[name]["size"] > 0)
@@ -250,52 +501,47 @@ def judge_run(run_dir, model=DEFAULT_MODEL, dims=None):
             scores[dim] = {
                 "score": None,
                 "error": f"required artifact missing or unreadable: {', '.join(missing)}",
+                "evidence_bound": False,
             }
-            print(f" SKIPPED（缺 {', '.join(missing)}）")
             continue
-
         prompt = build_prompt(load_prompt(dim), artifacts)
-        result = call_llm(prompt, model=model)
-        scores[dim] = result
-        print(f" score={result.get('score', 'ERR')}")
-    # Merge with existing score.json if present
-    score_path = os.path.join(run_dir, "score.json")
-    existing = {}
-    if os.path.exists(score_path):
-        try:
-            with open(score_path, encoding="utf-8") as f:
-                existing = json.load(f)
-            existing_scores = existing.get("evaluation", {}).get("dimensions", {})
-            for k, v in existing_scores.items():
-                if k not in scores:
-                    scores[k] = v
-        except:
-            pass
-    output = {
-        "framework": framework, "topic": topic, "model": model_name,
-        "run_dir": run_name,
-        "evaluation": {
-            "judge_model": model,
-            "judge_timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "artifact_sizes": {k: v["size"] for k, v in artifacts.items()},
-            "artifact_readable": {k: bool(v.get("readable", v["size"] > 0))
-                                  for k, v in artifacts.items()},
-            "dimensions_skipped": skipped,
-            "dimensions": scores,
-        },
+        result, attempts = _invoke_judge(prompt, model, llm)
+        if not isinstance(result, dict) or "error" in result or result.get("score") is None:
+            scores[dim] = {
+                "score": None,
+                "error": result.get("error") if isinstance(result, dict) else "invalid judge response",
+                "attempts": attempts,
+                "evidence_bound": False,
+            }
+        else:
+            scores[dim] = dict(result, attempts=attempts, evidence_bound=True)
+
+    base["dimensions"] = {dim: value for dim, value in scores.items() if dim in DEFAULT_DIMENSIONS}
+    base["additional_dimensions"] = {
+        dim: value for dim, value in scores.items() if dim in EXTRA_DIMENSIONS
     }
-    with open(score_path, "w", encoding="utf-8") as f:
-        json.dump(output, f, indent=2, ensure_ascii=False)
-    print(f"  -> Saved: {score_path} (merged {len(scores)} dims)")
-    return output
+    base["dimensions_skipped"] = skipped
+    base["evaluation"] = {
+        **evaluation,
+        "dimensions": scores,
+        "dimensions_skipped": skipped,
+    }
+    base["status"] = "completed"
+    _write_review(output_path, base)
+    print(f"  -> Saved: {output_path} ({len(scores)} dims)")
+    return base
 
 def main():
     parser = argparse.ArgumentParser(description="Plan-Execution-Evidence Scoring")
     parser.add_argument("--run", help="Run directory path")
     parser.add_argument("--model", default=DEFAULT_MODEL)
-    parser.add_argument("--dims", nargs="+", choices=DIMENSIONS, default=None)
+    parser.add_argument("--dims", nargs="+", choices=DIMENSIONS, default=None,
+                        help="default: the paper's six dimensions (cc is extra)")
+    parser.add_argument("--output", help="review JSON path (default: <run>/process_review.json)")
+    parser.add_argument("--overwrite", action="store_true", help="replace an existing review")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="show identity and planned dimensions without calling a model")
     args = parser.parse_args()
-    runs_root = os.environ.get("RUN_ROOT", "")
     if args.run:
         dirs = [args.run]
     else:
@@ -304,7 +550,16 @@ def main():
     for d in dirs:
         if not os.path.isdir(d):
             print(f"Not a dir: {d}"); continue
-        judge_run(d, model=args.model, dims=args.dims)
+        if args.dry_run:
+            print(json.dumps({
+                "run": d,
+                "identity": resolve_run_identity(Path(d)),
+                "score_evidence": load_score_evidence(d),
+                "dims": args.dims or DEFAULT_DIMENSIONS,
+            }, ensure_ascii=False, indent=2))
+            continue
+        judge_run(d, model=args.model, dims=args.dims,
+                  output=args.output, overwrite=args.overwrite)
 
 if __name__ == "__main__":
     main()

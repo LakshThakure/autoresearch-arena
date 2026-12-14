@@ -1,0 +1,1 @@
+Generate at most 6 precise queries centered on psychological defense mechanisms, psychotherapy dialogue, and clinical NLP classification. Avoid broad generic mental-health queries and unrelated uses of the word defense.

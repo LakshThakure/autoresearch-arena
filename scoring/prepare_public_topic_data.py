@@ -129,6 +129,23 @@ def verify_derived_dataset(topic: str, root: Path) -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if not isinstance(manifest, dict) or any(manifest.get(key) != value for key, value in provenance.items()):
         raise ValueError(f"derived dataset has wrong source or split: {manifest_path}")
+    if topic == "arc_wbe_2026":
+        visible_ids = manifest.get("visible_mlp_ids")
+        if (
+            not isinstance(visible_ids, list)
+            or len(visible_ids) != 10
+            or len(set(map(str, visible_ids))) != 10
+        ):
+            raise ValueError(f"ARC manifest must list ten distinct visible mlp ids: {manifest_path}")
+        for partition, rows in arc_partitions.items():
+            metadata = json.loads((root / partition / "metadata.json").read_text(encoding="utf-8"))
+            if (
+                not isinstance(metadata, dict)
+                or metadata.get("split") != partition
+                or metadata.get("n_rows") != rows
+                or metadata.get("labels_exposed") != (partition == "visible-validation")
+            ):
+                raise ValueError(f"ARC partition metadata is inconsistent: {root / partition}")
     files = manifest.get("files")
     if not isinstance(files, dict) or files.keys() != names.keys():
         raise ValueError(f"derived dataset manifest has an incomplete file inventory: {manifest_path}")

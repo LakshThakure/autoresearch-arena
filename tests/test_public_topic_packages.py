@@ -50,9 +50,13 @@ class PublicDataTests(unittest.TestCase):
                 path.parent.mkdir(parents=True)
                 path.write_bytes(b"prepared data")
                 entries[path.relative_to(root).as_posix()] = {"sha256": hashlib.sha256(b"prepared data").hexdigest(), "n_rows": count}
-                (path.parent.parent / "metadata.json").write_text("{}", encoding="utf-8")
+                (path.parent.parent / "metadata.json").write_text(json.dumps({
+                    "split": partition, "n_rows": count,
+                    "labels_exposed": partition == "visible-validation",
+                }), encoding="utf-8")
             (root / "split_manifest.json").write_text(json.dumps({"topic_id": "arc_wbe_2026", "seed": 42,
-                "source_total": 100, "visible_count": 10, "scoring_count": 90, "files": entries}), encoding="utf-8")
+                "source_total": 100, "visible_count": 10, "scoring_count": 90,
+                "visible_mlp_ids": list(range(10)), "files": entries}), encoding="utf-8")
             prepare.verify_derived_dataset("arc_wbe_2026", root)
             path.write_bytes(b"corrupt bytes")
             with self.assertRaisesRegex(ValueError, "integrity check"):

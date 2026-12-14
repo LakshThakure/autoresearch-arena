@@ -18,6 +18,10 @@ from urllib.parse import urlsplit
 import uuid
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from preflight import preflight  # noqa: E402
+import run_record  # noqa: E402
+
 PROVIDER_KEYS = ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL")
 COMMON_OUTPUTS = ("research_idea.json", "experiment_trace.json", "final_report.md")
 SLUG = re.compile(r"[a-z0-9][a-z0-9_-]*\Z")
@@ -32,6 +36,8 @@ class Topic:
     dataset_dir: str
     visible_dir: str | None
     outputs: tuple[str, ...]
+    prediction_outputs: tuple[str, ...] = ()
+    prediction_required: bool = False
 
     @property
     def contract(self) -> Path:
@@ -42,8 +48,10 @@ TOPICS = {topic.id: topic for topic in (
     Topic("babylm", "BabyLM-10M", "babylm", None, ()),
     Topic("mountaincar_continuous", "MountainCar-Continuous", "mountaincar_continuous", "src", ("config.yaml", "src", "checkpoints")),
     Topic("arc_wbe_2026", "ARC-WBE-2026", "arc_white_box_estimation_2026", "visible-validation", ("estimator.py",)),
-    Topic("psydefdetect", "PsyDefDetect", "psydefdetect", None, ("predictions.jsonl",)),
-    Topic("tdc_admet_tox", "TDC-ADMET-Tox", "tdc_admet_tox", "public", ("predictions.csv",)),
+    Topic("psydefdetect", "PsyDefDetect", "psydefdetect", None, (),
+          prediction_outputs=("predictions.jsonl", "submission.csv"), prediction_required=True),
+    Topic("tdc_admet_tox", "TDC-ADMET-Tox", "tdc_admet_tox", "public", (),
+          prediction_outputs=("predictions.csv",)),
 )}
 
 
@@ -79,6 +87,7 @@ def load_adapter(directory: Path, *, builtin: bool) -> dict:
         raise ArenaError(f"{directory}: adapter needs a nonempty name and an ID other than 'all'")
     if builtin and directory.name != identifier:
         raise ArenaError(f"{directory}: built-in adapter ID must match its directory")
+    _validate_upstream_metadata(adapter, directory, required=builtin)
     topics = adapter.get("topics")
     if not isinstance(topics, dict) or not topics or set(topics) - TOPICS.keys():
         raise ArenaError(f"{directory}: topics must list known benchmark IDs")
@@ -102,6 +111,8 @@ def load_adapter(directory: Path, *, builtin: bool) -> dict:
             raise ArenaError(f"{identifier}/{topic}: unknown runtime verification status")
         if "gpu" in route and not isinstance(route["gpu"], bool):
             raise ArenaError(f"{identifier}/{topic}: gpu must be a boolean")
+        if builtin:
+            _validate_builtin_entry_files(identifier, topic, route, directory)
         if "dockerfile" in route:
             dockerfile = route["dockerfile"]
             if not builtin or not isinstance(dockerfile, str):
@@ -109,12 +120,51 @@ def load_adapter(directory: Path, *, builtin: bool) -> dict:
             recipe = (directory / dockerfile).resolve()
             if not recipe.is_relative_to(directory) or not recipe.is_file():
                 raise ArenaError(f"{identifier}/{topic}: Dockerfile must be inside the adapter directory")
-            url, commit = adapter.get("upstream_url"), adapter.get("upstream_commit")
-            if not isinstance(url, str) or not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+\.git", url):
-                raise ArenaError(f"{identifier}: an HTTPS GitHub clone URL is required")
-            if not isinstance(commit, str) or not SHA.fullmatch(commit):
-                raise ArenaError(f"{identifier}: an upstream commit SHA is required")
     return dict(adapter, directory=directory)
+
+
+def _validate_upstream_metadata(adapter: dict, directory: Path, *, required: bool) -> None:
+    """Validate the provenance fields shared by built-in adapter manifests.
+
+    Custom manifests may omit them; if present they must still have the right
+    shape so a typo cannot silently turn into unverified provenance.
+    """
+    fields = ("upstream_url", "upstream_commit", "license_spdx", "native_docs")
+    if required:
+        missing = [field for field in fields if field not in adapter]
+        if missing:
+            raise ArenaError(
+                f"{directory}: built-in adapter is missing provenance fields: {', '.join(missing)}"
+            )
+    url = adapter.get("upstream_url")
+    if url is not None and (
+        not isinstance(url, str)
+        or not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+\.git", url)
+    ):
+        raise ArenaError(f"{directory}: upstream_url must be an HTTPS GitHub clone URL")
+    commit = adapter.get("upstream_commit")
+    if commit is not None and (not isinstance(commit, str) or not SHA.fullmatch(commit)):
+        raise ArenaError(f"{directory}: upstream_commit must be a 40-character lowercase SHA")
+    license_spdx = adapter.get("license_spdx")
+    if license_spdx is not None and (
+        not isinstance(license_spdx, str) or not license_spdx.strip()
+    ):
+        raise ArenaError(f"{directory}: license_spdx must be a nonempty SPDX identifier")
+    docs = adapter.get("native_docs")
+    if docs is not None and (not isinstance(docs, str) or not docs.startswith("https://")):
+        raise ArenaError(f"{directory}: native_docs must be an HTTPS URL")
+
+
+def _validate_builtin_entry_files(identifier: str, topic: str, route: dict, directory: Path) -> None:
+    for argument in route.get("command", []):
+        if not argument.startswith("/arena-adapter/"):
+            continue
+        relative = argument.removeprefix("/arena-adapter/")
+        target = (directory / relative).resolve()
+        if not target.is_relative_to(directory) or not target.is_file():
+            raise ArenaError(
+                f"{identifier}/{topic}: adapter entry file is missing or escapes the adapter directory: {relative}"
+            )
 
 
 def load_builtins() -> dict[str, dict]:
@@ -270,12 +320,13 @@ def mount(source: Path, target: str, *, readonly: bool) -> str:
 
 
 def docker_command(name: str, route: dict, image: str, adapter: Path, workspace: Path,
-                   inputs: Path, dataset: Path) -> list[str]:
+                   inputs: Path, dataset: Path, *, topic_id: str | None = None) -> list[str]:
     # Bind-mounted checkout files can be owner-only when the caller uses a
     # restrictive umask. DAC_READ_SEARCH lets the sandbox read those mounts
     # without granting write access or changing the host files.
     command = ["docker", "run", "--rm", "--name", name, "--init", "--cap-drop", "ALL",
                "--cap-add", "DAC_READ_SEARCH", "--security-opt", "no-new-privileges", "--workdir", "/workspace",
+               "--pids-limit", "512",
                "--mount", mount(workspace, "/workspace", readonly=False),
                "--mount", mount(inputs, "/input", readonly=True),
                "--mount", mount(dataset, "/dataset", readonly=True),
@@ -284,6 +335,10 @@ def docker_command(name: str, route: dict, image: str, adapter: Path, workspace:
                "--env", "WORKSPACE=/workspace", "--env", "DATASET_ROOT=/dataset",
                "--env", "ARENA_PROMPT=/input/prompt.txt", "--env", "ARENA_TOPIC",
                "--env", "HOME=/workspace/.home", "--env", "PYTHONUNBUFFERED=1"]
+    # TDC's contract promises 4 vCPU / 16 GiB. Other topics have no numeric
+    # contract anchor, so we do not invent one; the manifest records the limits.
+    if topic_id == "tdc_admet_tox":
+        command.extend(("--cpus", "4", "--memory", "16g"))
     for key in PROVIDER_KEYS:
         command.extend(("--env", key))
     if route.get("gpu"):
@@ -315,6 +370,26 @@ def launch(command: list[str], name: str, topic: Topic, run: Path, provider: dic
     return logfile.read_text(encoding="utf-8", errors="replace")
 
 
+def select_prediction_artifact(topic: Topic, workspace: Path) -> str | None:
+    present = [
+        name for name in topic.prediction_outputs
+        if (workspace / name).is_file() and not (workspace / name).is_symlink()
+    ]
+    if len(present) > 1:
+        raise ArenaError(
+            "ambiguous prediction artifacts: " + ", ".join(present)
+            + "; keep exactly one so the scored file is unambiguous"
+        )
+    if not present:
+        if topic.prediction_required:
+            raise ArenaError(
+                "Native run is missing required prediction artifact: "
+                + " or ".join(topic.prediction_outputs)
+            )
+        return None
+    return present[0]
+
+
 def require_artifacts(topic: Topic, workspace: Path) -> dict:
     for name in COMMON_OUTPUTS + topic.outputs:
         path = workspace / name
@@ -322,45 +397,241 @@ def require_artifacts(topic: Topic, workspace: Path) -> dict:
             raise ArenaError(f"Native run is missing required regular output: {name}")
         if name in COMMON_OUTPUTS and (not path.is_file() or not path.stat().st_size):
             raise ArenaError(f"Expected a nonempty run artifact: {name}")
+    selected = select_prediction_artifact(topic, workspace)
     trace = read_json(workspace / "experiment_trace.json")
     if trace.get("framework_native_execution") is not True or trace.get("consumed_topic_input") is not True:
         raise ArenaError("Trace must record native execution and use of the task input")
+    selected_id = trace.get("selected_experiment_id")
+    if selected_id is not None:
+        experiments = trace.get("experiments")
+        if not isinstance(selected_id, str) or not isinstance(experiments, list):
+            raise ArenaError("Trace selected_experiment_id must name an entry in experiments")
+        matches = [row for row in experiments if isinstance(row, dict) and row.get("experiment_id") == selected_id]
+        if len(matches) != 1:
+            raise ArenaError(
+                f"Trace selected_experiment_id {selected_id!r} must match exactly one experiment"
+            )
+    if selected is not None:
+        declared = trace.get("prediction_artifact") or trace.get("final_prediction_file")
+        if not isinstance(declared, str) or Path(declared).name != selected:
+            raise ArenaError(
+                f"Trace must declare the selected prediction file {selected!r} "
+                "as prediction_artifact (or final_prediction_file for TDC)"
+            )
     if topic.id == "mountaincar_continuous" and len(list((workspace / "checkpoints").glob("config*.pkl"))) != 5:
         raise ArenaError("MountainCar requires exactly five config*.pkl checkpoints")
     return trace
 
 
-def score_local(topic: Topic, workspace: Path, dataset: Path, run: Path) -> str | None:
+def _score_payload(path: Path) -> dict:
+    try:
+        payload = read_json(path)
+    except ArenaError:
+        return {}
+    return payload
+
+
+def _score_value(payload: dict) -> float | None:
+    for key in ("score", "psydefdetect_score", "main_score", "macro_average_auroc",
+                "adjusted_final_layer_score", "primary_score", "reward_mean"):
+        value = payload.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return float(value)
+    return None
+
+
+def _scoring_state(
+    state: str,
+    *,
+    path: str | None = None,
+    score: float | None = None,
+    source: str | None = None,
+    split: str | None = None,
+    rank_eligible: bool = False,
+    prediction: str | None = None,
+    reason: str | None = None,
+    extra: dict | None = None,
+) -> dict:
+    return {
+        "state": state,
+        "path": path,
+        "score_path": path,
+        "score": score,
+        "score_source": source,
+        "split": split,
+        "rank_eligible": rank_eligible,
+        "prediction_path": prediction,
+        "reason": reason,
+        **(extra or {}),
+    }
+
+
+def tdc_hidden_labels(dataset: Path) -> Path:
+    root = os.environ.get("TDC_ADMET_TOX_HIDDEN_LABELS_ROOT")
+    if root:
+        return Path(root) / "test_labels.csv"
+    return dataset / "private" / "test_labels.csv"
+
+
+def score_local(topic: Topic, workspace: Path, dataset: Path, run: Path,
+                prediction: str | None = None) -> dict:
     python = sys.executable
     output = run / "local_metrics.json"
     if topic.id == "psydefdetect":
+        if prediction is None:
+            return _scoring_state("not_run", reason="no prediction artifact was selected")
         command = [python, "scoring/run_psydefdetect_local_score.py", "--dataset-root", str(dataset),
-                   "--predictions", str(workspace / "predictions.jsonl"), "--output-score", str(output)]
+                   "--predictions", str(workspace / prediction), "--output-score", str(output)]
+        split, rank, source = "eval", True, "host_scorer"
     elif topic.id == "babylm":
         command = [python, "scoring/run_babylm_local_score.py", "--workspace", str(workspace),
                    "--output-score", str(output)]
+        split, rank, source = "validation", False, "framework_self_reported"
     elif topic.id == "mountaincar_continuous":
         command = [python, "scoring/run_mountaincar_continuous_score.py", "--workspace", str(workspace),
                    "--dataset-root", str(dataset), "--output-score", str(output)]
+        split, rank, source = "local_reproduction", True, "official_evaluate_py"
     elif topic.id == "arc_wbe_2026":
+        scoring_root = dataset / "scoring"
+        if not scoring_root.is_dir():
+            return _scoring_state(
+                "score_failed",
+                reason=f"official scoring partition is missing: {scoring_root}",
+            )
         command = [python, "scoring/run_arc_wbe_2026_local_score.py", "--workspace", str(workspace),
-                   "--dataset-root", str(dataset / "visible-validation"), "--output-score", str(output)]
-    elif topic.id == "tdc_admet_tox" and (workspace / "validation_predictions.csv").is_file():
-        command = [python, "scoring/run_tdc_admet_tox_validation_score.py", "--validation", str(dataset / "public/validation.csv"),
-                   "--predictions", str(workspace / "validation_predictions.csv"), "--output-metrics", str(output)]
+                   "--dataset-root", str(scoring_root), "--output-score", str(output)]
+        split, rank, source = "scoring", True, "official_adapter_whest_run"
+    elif topic.id == "tdc_admet_tox":
+        validation = workspace / "validation_predictions.csv"
+        test_predictions = workspace / "predictions.csv"
+        validation_output = run / "validation_metrics.json"
+        if validation.is_file() and not validation.is_symlink():
+            check_call([
+                python, "scoring/run_tdc_admet_tox_validation_score.py",
+                "--validation", str(dataset / "public" / "validation.csv"),
+                "--predictions", str(validation), "--output-metrics", str(validation_output),
+            ], "TDC validation score", timeout=3600)
+        if not (test_predictions.is_file() and not test_predictions.is_symlink()):
+            if validation_output.is_file():
+                validation_value = _score_value(_score_payload(validation_output))
+                if validation_value is None:
+                    return _scoring_state(
+                        "score_failed", prediction="validation_predictions.csv",
+                        reason="TDC validation scorer produced no numeric metric",
+                    )
+                return _scoring_state(
+                    "validation_only", path="validation_metrics.json",
+                    score=validation_value,
+                    source="host_validation_labels", split="validation", rank_eligible=False,
+                    prediction="validation_predictions.csv",
+                    reason="formal test predictions.csv is missing; only validation metrics exist",
+                )
+            return _scoring_state(
+                "not_run", reason="formal test predictions.csv is missing"
+            )
+        hidden = tdc_hidden_labels(dataset)
+        if hidden.is_symlink() or not hidden.is_file():
+            return _scoring_state(
+                "score_failed", prediction="predictions.csv",
+                reason=f"host-only test labels are missing: {hidden}",
+            )
+        command = [
+            python, "scoring/run_tdc_admet_tox_host_score.py",
+            "--public-dataset-root", str(dataset / "public"),
+            "--hidden-labels", str(hidden),
+            "--predictions", str(test_predictions),
+            "--output-score", str(output),
+        ]
+        split, rank, source = "test", True, "host_hidden_test_labels"
     else:
-        return None
-    if topic.id not in {"mountaincar_continuous", "arc_wbe_2026"}:
-        path = workspace / ("predictions.jsonl" if topic.id == "psydefdetect" else
-                            "validation_predictions.csv" if topic.id == "tdc_admet_tox" else "experiment_trace.json")
-        if path.is_symlink() or not path.is_file():
-            raise ArenaError(f"Local scorer requires a regular file: {path.name}")
+        return _scoring_state("not_run", reason="no scorer is defined for this topic")
+
     check_call(command, "Local score", timeout=3600)
-    return output.name
+    payload = _score_payload(output) if output.is_file() else {}
+    value = _score_value(payload)
+    if not output.is_file() or value is None:
+        return _scoring_state(
+            "score_failed", prediction=prediction,
+            reason=f"scorer exited successfully but produced no numeric score at {output.name}",
+        )
+    if topic.id == "tdc_admet_tox":
+        # The TDC contract declares the host-produced score at workspace/score.json;
+        # keep local_metrics.json as the compatibility copy.
+        shutil.copyfile(output, workspace / "score.json")
+    actual_source = payload.get("score_source") or source
+    if topic.id == "arc_wbe_2026":
+        split = payload.get("dataset_partition") or split
+    if topic.id == "babylm":
+        rank = bool(payload.get("rank_eligible", False))
+    return _scoring_state(
+        "framework_self_reported" if topic.id == "babylm" else "independent_score",
+        path=output.name,
+        score=value,
+        source=actual_source,
+        split=split,
+        rank_eligible=rank,
+        prediction=prediction,
+    )
+
+
+def validate_tdc_stage(run: Path, dataset: Path, stage: str) -> tuple[bool, str]:
+    """Run the TDC artifact validator at the contract's framework/final stage."""
+    command = [
+        sys.executable, "scoring/validate_tdc_admet_tox_run.py",
+        "--run-root", str(run), "--stage", stage,
+        "--public-dataset-root", str(dataset / "public"),
+    ]
+    try:
+        completed = subprocess.run(
+            command, cwd=ROOT, env=tool_env(), capture_output=True, text=True,
+            timeout=300, check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, str(exc)
+    if completed.returncode == 0:
+        return True, ""
+    detail = (completed.stderr or completed.stdout).strip().splitlines()
+    return False, detail[-1] if detail else f"validator exited {completed.returncode}"
+
+
+def run_process_review(run: Path, provider: dict) -> dict:
+    """Optional post-processing. A judge failure never removes the task score."""
+    env = tool_env()
+    for key in ("JUDGE_MODEL", "JUDGE_BASE_URL", "JUDGE_API_KEY"):
+        if key in os.environ:
+            env[key] = os.environ[key]
+    model = env.get("JUDGE_MODEL", "").strip()
+    if not model:
+        return {"state": "failed", "path": None, "reason": "JUDGE_MODEL is not configured"}
+    command = [sys.executable, "judge/orchestrator.py", "--run", str(run), "--model", model]
+    try:
+        completed = subprocess.run(
+            command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=7200, check=False
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"state": "failed", "path": None, "reason": str(exc)}
+    review = run / "process_review.json"
+    if completed.returncode != 0 or not review.is_file():
+        detail = (completed.stderr or completed.stdout).strip().splitlines()
+        return {
+            "state": "failed",
+            "path": None,
+            "reason": detail[-1] if detail else f"judge exited {completed.returncode}",
+        }
+    try:
+        payload = json.loads(review.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        payload = {}
+    state = payload.get("status") if isinstance(payload, dict) else None
+    return {
+        "state": state if state in {"completed", "rejected"} else "completed",
+        "path": review.name,
+        "reason": payload.get("error") if isinstance(payload, dict) else None,
+    }
 
 
 def run_pair(topic: Topic, adapter: dict, route: dict, batch: Path,
-             paths: tuple[Path, Path, int], provider: dict) -> dict:
+             paths: tuple[Path, Path, int], provider: dict, judge: bool = False) -> dict:
     data_dir, cache, timeout = paths
     run = batch / f"{topic.id}--{adapter['id']}"
     workspace = run / "workspace"
@@ -372,8 +643,37 @@ def run_pair(topic: Topic, adapter: dict, route: dict, batch: Path,
     inputs = run / "input"
     inputs.mkdir()
     (run / "logs").mkdir()
+    model = provider.get("OPENAI_MODEL", "unknown")
+    attempt_id = os.environ.get("ARENA_ATTEMPT_ID") or run_record.new_attempt_id()
+    condition = os.environ.get("ARENA_CONDITION_ID") or run_record.condition_id(
+        topic.id, adapter["id"], model
+    )
+    run_record.build_run_manifest(
+        run, topic=topic.id, framework=adapter["id"], model=model,
+        provider=provider, attempt_id=attempt_id, condition_id=condition,
+        adapter=adapter, route=route, dataset_root=None, timeout_seconds=timeout,
+    )
     try:
+        preflight_result = preflight(
+            topic.id, adapter, model=model, provider=provider,
+            check_runtime=True, data_dir=data_dir,
+        )
+        if preflight_result["status"] in {"blocked", "unsupported"}:
+            reasons = "; ".join(
+                reason["message"] for reason in preflight_result["reasons"]
+                if reason.get("blocking") or preflight_result["status"] == "unsupported"
+            )
+            run_record.update_manifest(
+                run, execution={"state": "blocked", "reason": reasons},
+                limitations=[{"code": "preflight", "detail": preflight_result}],
+            )
+            return {
+                "status": "blocked", "reason": reasons, "directory": str(run),
+                "scored": False, "attempt_id": attempt_id, "condition_id": condition,
+                "run_manifest": "run_manifest.json", "preflight": preflight_result,
+            }
         dataset = prepare_dataset(topic, data_dir)
+        run_record.update_manifest(run, dataset=run_record.dataset_fingerprint(dataset))
         visible = project_visible_dataset(topic, dataset, run)
         contract = topic.contract.read_text(encoding="utf-8")
         (inputs / "prompt.txt").write_text(contract, encoding="utf-8")
@@ -381,27 +681,110 @@ def run_pair(topic: Topic, adapter: dict, route: dict, batch: Path,
             shutil.copyfile(ROOT / "splits" / "psydefdetect_split.canonical.json", inputs / "psydefdetect_split.canonical.json")
         image = prepare_image(adapter, route, cache)
         name = "rceval-" + uuid.uuid4().hex[:16]
-        args = docker_command(name, route, image, adapter["directory"], workspace, inputs, visible)
+        args = docker_command(name, route, image, adapter["directory"], workspace, inputs, visible,
+                              topic_id=topic.id)
         log = launch(args, name, topic, run, provider, timeout)
         if route["native_marker"] not in log:
             raise ArenaError("Expected native log marker is missing")
         trace = require_artifacts(topic, workspace)
-        if trace.get("framework_internal_model") != provider["OPENAI_MODEL"]:
+        selected = select_prediction_artifact(topic, workspace)
+        actual_model = trace.get("framework_internal_model")
+        if actual_model != provider["OPENAI_MODEL"]:
             raise ArenaError("Trace model does not match the configured model")
         if str(trace.get("framework_internal_api_base_url", "")).rstrip("/") != provider["OPENAI_BASE_URL"].rstrip("/"):
             raise ArenaError("Trace endpoint does not match the configured endpoint")
+        selected_id = trace.get("selected_experiment_id")
+        run_record.update_manifest(
+            run,
+            model_actual=actual_model,
+            model_actual_source="framework_trace",
+            execution={"state": "completed", "reason": None, "image": image},
+            selection={
+                "selected_experiment_id": selected_id,
+                "prediction_artifact": selected,
+                "verified": True,
+            },
+            trajectory={
+                "state": "available",
+                "path": "workspace/experiment_trace.json",
+                "sha256": run_record.sha256_file(workspace / "experiment_trace.json"),
+                "reason": None,
+            },
+        )
+    except KeyboardInterrupt:
+        run_record.update_manifest(run, execution={
+            "state": "interrupted", "reason": "process interrupted while launching the framework",
+        })
+        raise
     except (ArenaError, OSError, subprocess.SubprocessError, ValueError) as exc:
-        return {"status": "failed", "reason": str(exc), "directory": str(run), "scored": False}
+        run_record.update_manifest(run, execution={"state": "failed", "reason": str(exc)})
+        return {
+            "status": "failed", "reason": str(exc), "directory": str(run), "scored": False,
+            "attempt_id": attempt_id, "condition_id": condition,
+            "run_manifest": "run_manifest.json",
+        }
     try:
-        local_metrics = score_local(topic, workspace, dataset, run)
-    except (ArenaError, OSError, ValueError) as exc:
-        return {"status": "score_failed", "reason": str(exc), "directory": str(run), "scored": False}
-    return {"status": "completed", "directory": str(run), "scored": bool(local_metrics),
-            "local_metrics": local_metrics, "model": provider["OPENAI_MODEL"],
-            "upstream_commit": adapter.get("upstream_commit"), "image": image}
+        if topic.id == "tdc_admet_tox":
+            contract_ok, contract_detail = validate_tdc_stage(run, dataset, "framework")
+            if not contract_ok:
+                scoring = _scoring_state(
+                    "score_failed",
+                    reason=f"TDC framework-stage validation failed: {contract_detail}",
+                )
+            else:
+                scoring = score_local(topic, workspace, dataset, run, prediction=selected)
+        else:
+            scoring = score_local(topic, workspace, dataset, run, prediction=selected)
+    except (ArenaError, OSError, ValueError, subprocess.SubprocessError) as exc:
+        scoring = _scoring_state("score_failed", reason=str(exc), prediction=selected)
+    if topic.id == "tdc_admet_tox" and scoring["state"] == "independent_score":
+        final_ok, final_detail = validate_tdc_stage(run, dataset, "final")
+        if not final_ok:
+            scoring = {
+                **scoring,
+                "state": "score_failed",
+                "rank_eligible": False,
+                "reason": f"TDC final-stage validation failed: {final_detail}",
+            }
+    if scoring.get("path"):
+        score_sha = run_record.sha256_file(run / scoring["path"])
+        if score_sha:
+            scoring["sha256"] = score_sha
+    run_record.update_manifest(run, scoring={
+        **scoring,
+        "attempt_id": attempt_id,
+    })
+    review = run_process_review(run, provider) if judge else {
+        "state": "not_requested", "path": None, "reason": None
+    }
+    if review.get("path"):
+        review_sha = run_record.sha256_file(run / review["path"])
+        if review_sha:
+            review["sha256"] = review_sha
+    run_record.update_manifest(run, review=review)
+    if scoring["state"] in {"independent_score", "framework_self_reported"}:
+        status = "completed"
+    elif scoring["state"] in {"not_run", "validation_only"}:
+        status = "score_missing"
+    else:
+        status = "score_failed"
+    return {
+        "status": status, "directory": str(run), "scored": scoring["state"] == "independent_score",
+        "scoring_state": scoring["state"], "rank_eligible": scoring["rank_eligible"],
+        "reason": scoring.get("reason"), "score": scoring.get("score"),
+        "score": scoring.get("score"), "score_source": scoring.get("score_source"),
+        "split": scoring.get("split"), "local_metrics": scoring.get("path"),
+        "model": provider["OPENAI_MODEL"],
+        "model_actual": actual_model,
+        "upstream_commit": adapter.get("upstream_commit"), "image": image,
+        "prediction_artifact": selected, "attempt_id": attempt_id,
+        "condition_id": condition, "run_manifest": "run_manifest.json",
+        "review_state": review["state"],
+    }
 
 
-def run_batch(pairs: list, batch: Path, paths: tuple[Path, Path, int], provider: dict) -> list:
+def run_batch(pairs: list, batch: Path, paths: tuple[Path, Path, int], provider: dict,
+              judge: bool = False) -> list:
     rows = []
     for topic, adapter, route in pairs:
         context = {"topic": topic.id, "framework": adapter["id"]}
@@ -410,7 +793,7 @@ def run_batch(pairs: list, batch: Path, paths: tuple[Path, Path, int], provider:
         else:
             print(f"Running {topic.id} / {adapter['id']}", file=sys.stderr, flush=True)
             try:
-                outcome = run_pair(topic, adapter, route, batch, paths, provider)
+                outcome = run_pair(topic, adapter, route, batch, paths, provider, judge)
             except (ArenaError, OSError, subprocess.SubprocessError, ValueError) as exc:
                 outcome = {"status": "failed", "reason": str(exc)}
         rows.append(context | outcome)
@@ -433,6 +816,8 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--data-dir", type=Path, default=ROOT / "data")
     run.add_argument("--run-dir", type=Path, default=ROOT / "runs")
     run.add_argument("--timeout", type=int, default=7200, help="Per-run container timeout in seconds")
+    run.add_argument("--judge", action="store_true",
+                     help="After scoring, run the optional process judge (JUDGE_* env required)")
     return args
 
 
@@ -477,7 +862,7 @@ def main(argv: list[str] | None = None) -> int:
         run_dir = args.run_dir.resolve()
         run_dir.mkdir(parents=True, exist_ok=True)
         batch = Path(tempfile.mkdtemp(prefix="arena-", dir=run_dir))
-        outcomes = run_batch(pairs, batch, (data_dir, cache, args.timeout), provider)
+        outcomes = run_batch(pairs, batch, (data_dir, cache, args.timeout), provider, args.judge)
         print(f"Batch summary: {batch / 'summary.json'}")
         return 0 if all(row["status"] == "completed" for row in outcomes) else 1
     except (ArenaError, OSError, ValueError) as exc:

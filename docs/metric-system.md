@@ -10,8 +10,11 @@ The metrics below are currently defined only for the tasks with anchors in
 five topics. Do not infer missing values or use them to combine scores across
 tasks.
 
-The community dimensions are `b0 / bT / AUP / UR / ED` and
-`PQ / PEA / ER / OU / ECC / SC / CC`.
+The community dimensions are `b0 / bT / AUP / UR / ED` and the paper's six
+process dimensions `PQ / PEA / ER / OU / ECC / SC`. `CC` is an additional
+contract-compliance dimension reported separately as
+`additional_dimensions.cc`; it is not part of the paper's six-dimension
+comparison.
 
 ## 1. Trajectory metrics
 
