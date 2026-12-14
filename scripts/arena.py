@@ -746,6 +746,10 @@ def run_pair(topic: Topic, adapter: dict, route: dict, batch: Path,
                 "rank_eligible": False,
                 "reason": f"TDC final-stage validation failed: {final_detail}",
             }
+    if scoring.get("path"):
+        score_sha = run_record.sha256_file(run / scoring["path"])
+        if score_sha:
+            scoring["sha256"] = score_sha
     run_record.update_manifest(run, scoring={
         **scoring,
         "attempt_id": attempt_id,
@@ -753,6 +757,10 @@ def run_pair(topic: Topic, adapter: dict, route: dict, batch: Path,
     review = run_process_review(run, provider) if judge else {
         "state": "not_requested", "path": None, "reason": None
     }
+    if review.get("path"):
+        review_sha = run_record.sha256_file(run / review["path"])
+        if review_sha:
+            review["sha256"] = review_sha
     run_record.update_manifest(run, review=review)
     if scoring["state"] in {"independent_score", "framework_self_reported"}:
         status = "completed"

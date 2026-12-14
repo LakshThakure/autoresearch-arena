@@ -210,6 +210,7 @@ class RunPairTests(unittest.TestCase):
         self.assertEqual(manifest["attempt_id"], outcome["attempt_id"])
         self.assertEqual(manifest["model"], "test-model")
         self.assertNotIn(PROVIDER["OPENAI_API_KEY"], json.dumps(manifest))
+        self.assertEqual(len(manifest["scoring"]["sha256"]), 64)
 
     def test_csv_run_succeeds(self):
         outcome = self.run_pair(csv=True)
