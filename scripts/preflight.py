@@ -197,8 +197,25 @@ def _preflight_reasons(
         )
     if route.get("gpu"):
         checks["gpu_required"] = True
-        if check_runtime and shutil.which("nvidia-smi") is None:
-            reasons.append(_reason("gpu_unavailable", "route requires a GPU but nvidia-smi is absent"))
+        if check_runtime:
+            nvidia_smi = shutil.which("nvidia-smi")
+            if nvidia_smi is None:
+                reasons.append(_reason("gpu_unavailable", "route requires a GPU but nvidia-smi is absent"))
+            else:
+                try:
+                    probe = subprocess.run(
+                        [nvidia_smi, "--query-gpu=driver_version", "--format=csv,noheader"],
+                        capture_output=True, text=True, timeout=10, check=False,
+                    )
+                    checks["gpu_driver_probe"] = probe.returncode == 0
+                    if probe.returncode != 0:
+                        reasons.append(_reason(
+                            "gpu_driver_unreachable",
+                            "nvidia-smi is present but the driver did not respond",
+                            blocking=False,
+                        ))
+                except (OSError, subprocess.SubprocessError) as exc:
+                    checks["gpu_driver_probe_error"] = str(exc)
     else:
         checks["gpu_required"] = False
 
