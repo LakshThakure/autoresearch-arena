@@ -17,6 +17,22 @@ spec.loader.exec_module(arena)
 
 
 class ArenaTests(unittest.TestCase):
+    def test_score_value_logs_invalid_types_and_keeps_numeric_fallback(self):
+        for value in (True, False, "invalid"):
+            with self.subTest(value=value):
+                with self.assertLogs(arena.__name__, level="DEBUG") as logs:
+                    self.assertIsNone(arena._score_value({"score": value}))
+                    self.assertEqual(arena._score_value({"main_score": value, "reward_mean": 0}), 0.0)
+                self.assertEqual(logs.output, [
+                    f"DEBUG:arena:score key {key} has unexpected type {type(value).__name__}"
+                    for key in ("score", "main_score")
+                ])
+
+    def test_score_value_skips_missing_and_null_keys_quietly(self):
+        with self.assertNoLogs(arena.__name__, level="DEBUG"):
+            self.assertIsNone(arena._score_value({}))
+            self.assertEqual(arena._score_value({"score": None, "main_score": 0.5}), 0.5)
+
     def test_dry_run_expands_only_the_requested_axis(self):
         for flags, count in [
             (["--topic", "psydefdetect", "--framework", "all"], 7),
