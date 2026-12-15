@@ -26,8 +26,8 @@ class ReleaseBundleTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             manifest = json.loads((out / "release-manifest.json").read_text())
             self.assertFalse(manifest["published"])
-            self.assertEqual(manifest["verification"]["dry_run_routes"], 35)
-            self.assertEqual(manifest["contents"]["adapters"], 7)
+            self.assertEqual(manifest["verification"]["dry_run_routes"], 40)
+            self.assertEqual(manifest["contents"]["adapters"], 8)
             self.assertEqual(manifest["contents"]["contracts"], 5)
             self.assertTrue(manifest["contents"]["has_runner"])
             self.assertTrue(manifest["contents"]["has_matrix"])
@@ -53,7 +53,7 @@ class ReleaseBundleTests(unittest.TestCase):
                 cwd=extracted, capture_output=True, text=True,
             )
             self.assertEqual(dry.returncode, 0, dry.stderr)
-            self.assertEqual(len(json.loads(dry.stdout)), 35)
+            self.assertEqual(len(json.loads(dry.stdout)), 40)
             schemas = subprocess.run(
                 [sys.executable, "scripts/validate_schemas.py", "--all-repo"],
                 cwd=extracted, capture_output=True, text=True,

@@ -15,6 +15,7 @@ The adapters pin each framework to a source commit and record its declared licen
 | DeepScientist | [ResearAI/DeepScientist](https://github.com/ResearAI/DeepScientist) | Apache-2.0 |
 | Dr. Claw | [OpenLAIR/dr-claw](https://github.com/OpenLAIR/dr-claw) | `LicenseRef-Combined-GPL-3.0-AGPL-3.0` |
 | EvoScientist | [EvoScientist/EvoScientist](https://github.com/EvoScientist/EvoScientist) | Apache-2.0 |
+| VeriLoop | [shangliy/VeriLoop](https://github.com/shangliy/VeriLoop) | MIT |
 
 These entries summarize adapter metadata, not legal advice. The source project and its license files control. Some routes are marked `experimental` or `unsupported` in the adapter manifest.
 

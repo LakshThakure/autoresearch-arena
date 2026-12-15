@@ -1,0 +1,60 @@
+{
+  "id": "veriloop",
+  "name": "VeriLoop",
+  "upstream_url": "https://github.com/shangliy/VeriLoop.git",
+  "upstream_commit": "abb98a6e51551814f8fb5088ad7d2b7184d46aa6",
+  "license_spdx": "MIT",
+  "native_docs": "https://github.com/shangliy/VeriLoop",
+  "topics": {
+    "babylm": {
+      "image": "arena-veriloop:abb98a6e5155",
+      "dockerfile": "Dockerfile",
+      "command": [
+        "python3",
+        "/arena-adapter/launch.py"
+      ],
+      "native_marker": "\"schema_version\":",
+      "status": "experimental"
+    },
+    "mountaincar_continuous": {
+      "image": "arena-veriloop:abb98a6e5155",
+      "dockerfile": "Dockerfile",
+      "command": [
+        "python3",
+        "/arena-adapter/launch.py"
+      ],
+      "native_marker": "\"schema_version\":",
+      "status": "experimental"
+    },
+    "arc_wbe_2026": {
+      "image": "arena-veriloop:abb98a6e5155",
+      "dockerfile": "Dockerfile",
+      "command": [
+        "python3",
+        "/arena-adapter/launch.py"
+      ],
+      "native_marker": "\"schema_version\":",
+      "status": "experimental"
+    },
+    "psydefdetect": {
+      "image": "arena-veriloop:abb98a6e5155",
+      "dockerfile": "Dockerfile",
+      "command": [
+        "python3",
+        "/arena-adapter/launch.py"
+      ],
+      "native_marker": "\"schema_version\":",
+      "status": "experimental"
+    },
+    "tdc_admet_tox": {
+      "image": "arena-veriloop:abb98a6e5155",
+      "dockerfile": "Dockerfile",
+      "command": [
+        "python3",
+        "/arena-adapter/launch.py"
+      ],
+      "native_marker": "\"schema_version\":",
+      "status": "experimental"
+    }
+  }
+}

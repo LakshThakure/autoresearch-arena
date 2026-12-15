@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TOPICS = {"arc_wbe_2026", "babylm", "mountaincar_continuous", "psydefdetect", "tdc_admet_tox"}
-BUILTINS = {"ai-researcher", "ai-scientist-v2", "aris", "autoresearchclaw", "deepscientist", "dr-claw", "evoscientist"}
+BUILTINS = {"ai-researcher", "ai-scientist-v2", "aris", "autoresearchclaw", "deepscientist", "dr-claw", "evoscientist", "veriloop"}
 
 
 class BuiltinAdapters(unittest.TestCase):
@@ -44,7 +44,7 @@ class BuiltinAdapters(unittest.TestCase):
                 with self.subTest(framework=framework, topic=topic):
                     self.assertIn("command", route)
 
-    def test_all_35_builtin_routes_have_launch_commands(self):
+    def test_all_builtin_routes_have_launch_commands(self):
         for framework, path in {
             p.parent.name: p for p in ROOT.glob("adapters/*/adapter.json")
         }.items():

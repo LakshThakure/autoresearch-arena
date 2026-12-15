@@ -26,7 +26,7 @@ class PreflightCliTests(unittest.TestCase):
             code = preflight.main(argv)
         return code, out.getvalue(), err.getvalue()
 
-    def test_all_routes_json_has_35_rows_and_no_secret(self):
+    def test_all_routes_json_has_40_rows_and_no_secret(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = Path(tmp) / ".env"
             env.write_text(
@@ -43,7 +43,7 @@ class PreflightCliTests(unittest.TestCase):
             ])
             self.assertIn(code, {0, 1})
             rows = json.loads(out)
-            self.assertEqual(len(rows), 35)
+            self.assertEqual(len(rows), 40)
             self.assertNotIn(SECRET, out)
             self.assertNotIn(SECRET, err)
             self.assertTrue(all("status" in row for row in rows))

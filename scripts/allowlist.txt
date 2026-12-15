@@ -53,6 +53,9 @@ adapters/dr-claw/openai-terminal.patch
 adapters/evoscientist/Dockerfile
 adapters/evoscientist/adapter.json
 adapters/evoscientist/launch.py
+adapters/veriloop/Dockerfile
+adapters/veriloop/adapter.json
+adapters/veriloop/launch.py
 assets/autoresearch-arena-overview.png
 assets/leaderboard-snapshot.svg
 assets/process-profiles.svg
