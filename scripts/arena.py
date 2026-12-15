@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import fcntl
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -22,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from preflight import preflight  # noqa: E402
 import run_record  # noqa: E402
 
+logger = logging.getLogger(__name__)
 PROVIDER_KEYS = ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL")
 COMMON_OUTPUTS = ("research_idea.json", "experiment_trace.json", "final_report.md")
 SLUG = re.compile(r"[a-z0-9][a-z0-9_-]*\Z")
@@ -437,6 +439,8 @@ def _score_value(payload: dict) -> float | None:
         value = payload.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             return float(value)
+        if value is not None:
+            logger.debug("score key %s has unexpected type %s", key, type(value).__name__)
     return None
 
 
